@@ -88,30 +88,32 @@ Apache-2.0，见 [LICENSE](LICENSE)。
 
 ## 无通知部署（推荐）
 
-v1.1 起服务不再调用 `startForeground`，通知会彻底消失。代价是后台存活依赖系统策略，建议配合守护脚本。
+结论先行：**保留前台服务，但撤销通知权限**。这是实测在 Wear OS 上唯一「没有通知、又不会被杀」的组合。
 
 ```bash
-# 1) 撤销通知权限（双保险）
+# 1) 撤销通知权限（前台服务通知即不再显示）
 adb shell pm revoke com.eta.btpipe android.permission.POST_NOTIFICATIONS
 
-# 2) 普通方式启动服务
-adb shell am start-service -n com.eta.btpipe/.WatchProxyService
-adb shell am start-service -n com.eta.btpipe/.PhoneService
+# 2) 用前台服务启动（必须，否则手表会立即回收进程）
+adb shell am start-foreground-service -n com.eta.btpipe/.WatchProxyService
+adb shell am start-foreground-service -n com.eta.btpipe/.PhoneService
 
 # 3) 电池白名单，减少被杀
 adb shell dumpsys deviceidle whitelist +com.eta.btpipe
 ```
 
+注意：v1.1 曾尝试完全不用前台服务（只 `am start-service`），在手表上服务记录会建立但进程立即消失，代理端口随之不可用，因此**不推荐**。
+
 ## Shizuku 守护
 
-手表端进程被回收后，用 Shizuku 的 shell 权限定期检查并拉起：
+前台服务偶发被杀时，用 Shizuku 的 shell 权限定期检查并拉起：
 
 ```sh
 while true; do
   pidof com.eta.btpipe >/dev/null 2>&1 || \
-    am start-service -n com.eta.btpipe/.WatchProxyService
+    am start-foreground-service -n com.eta.btpipe/.WatchProxyService
   sleep 60
 done
 ```
 
-把上面这段放进 Shizuku 终端（或 rish）里常驻即可；手机端同理，目标换成 `.PhoneService`。
+手机端同理，目标换成 `.PhoneService`。
