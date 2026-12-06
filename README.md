@@ -124,3 +124,11 @@ done
 - 手表端重连采用指数退避（1→2→4→8→16→30 秒封顶），避免连接风暴打满蓝牙栈
 - 手机端不做监听重建（实测频繁重建会打断正常连接），仅把 accept 异常捕获升级为 Throwable
 - 两端退出时清除系统代理，避免"代理没了但设置还在"导致整机断网
+
+## 保活（v1.6+）
+
+- `BootReceiver` 开机拉起前台服务，并注册 `GuardJob`
+- `GuardJob`（JobScheduler，15 分钟一次，`setPersisted`）发现服务不在就重新拉起
+- 服务内 `RUNNING` 静态标记用于判断存活
+
+> 尝试过接入 Shizuku API（`dev.rikka.shizuku:api` + `provider`）以 shell 身份兜底拉起，但手工构建（无 Gradle/AIDL）缺少 `moe.shizuku.server.*` 桩类，启动即 `ClassNotFoundException`，已回退，不建议在无 Gradle 的构建方式下接 Shizuku。

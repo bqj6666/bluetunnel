@@ -26,6 +26,7 @@ public class PhoneService extends Service {
 
     static final String TAG = "BTPipe";
     static final UUID SVC = UUID.fromString("8b7f1e2a-5c1d-4a3e-9f2b-1c7d6e5f4a3b");
+    static volatile boolean RUNNING = false;
     private static final String CH = "btpipe";
 
     private volatile boolean running = true;
@@ -35,6 +36,7 @@ public class PhoneService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        RUNNING = true;
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel("btpipe", "BT Pipe", NotificationManager.IMPORTANCE_MIN));
         startForeground(1, new Notification.Builder(this, "btpipe")
@@ -143,6 +145,7 @@ public class PhoneService extends Service {
 
     @Override
     public void onDestroy() {
+        RUNNING = false;
         running = false;
         super.onDestroy();
     }

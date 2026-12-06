@@ -29,6 +29,7 @@ public class WatchProxyService extends Service {
 
     static final String TAG = "BTPipe";
     static final int PORT = 7890;
+    static volatile boolean RUNNING = false;
 
     private volatile BluetoothSocket bt;
     private volatile DataOutputStream bout;
@@ -50,6 +51,7 @@ public class WatchProxyService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        RUNNING = true;
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel("btpipe", "BT Pipe", NotificationManager.IMPORTANCE_MIN));
         startForeground(1, new Notification.Builder(this, "btpipe")
@@ -322,6 +324,7 @@ public class WatchProxyService extends Service {
 
     @Override
     public void onDestroy() {
+        RUNNING = false;
         running = false;
         closeBt();
         clearProxySetting();

@@ -71,6 +71,7 @@ public class MainActivity extends Activity {
                 isWatch ? WatchProxyService.class : PhoneService.class);
         startService(svc);
         say(isWatch ? "手表模式: 代理服务已启动" : "手机模式: 服务端已启动");
+        GuardJob.schedule(this);
     }
 
     private void say(String s) {
