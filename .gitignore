@@ -1,0 +1,9 @@
+build/
+*.apk
+*.jks
+*.keystore
+sdk/
+toolchain/
+gopath/
+*.iml
+.idea/
