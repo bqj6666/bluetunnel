@@ -11,6 +11,8 @@ final class Frames {
     static final int CLOSE = 3;
     static final int OPEN_OK = 4;
     static final int OPEN_FAIL = 5;
+    static final int PING = 6;
+    static final int PONG = 7;
 
     static synchronized void write(DataOutputStream out, int type, int id, byte[] data, int len) throws IOException {
         out.writeByte(type);

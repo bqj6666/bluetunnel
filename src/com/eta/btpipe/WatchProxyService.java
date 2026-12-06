@@ -35,6 +35,7 @@ public class WatchProxyService extends Service {
     private final Object wlock = new Object();
     private final Map<Integer, Stream> streams = new HashMap<>();
     private int nextId = 1;
+    private volatile long lastPong = System.currentTimeMillis();
     private volatile boolean running = true;
 
     static final class Stream {
@@ -53,6 +54,28 @@ public class WatchProxyService extends Service {
         ensureProxySetting();
         new Thread(this::btLoop).start();
         new Thread(this::proxyLoop).start();
+        new Thread(this::heartbeatLoop).start();
+    }
+
+    /** 心跳：通道假死时主动断开重连，避免代理端口挂着但不出网 */
+    private void heartbeatLoop() {
+        while (running) {
+            try { Thread.sleep(15000); } catch (InterruptedException ignored) {}
+            if (bout == null) continue;
+            try {
+                synchronized (wlock) {
+                    Frames.writeSmall(bout, Frames.PING, 0, "PING");
+                }
+            } catch (Exception e) {
+                Log.i(TAG, "心跳发送失败: " + e);
+                closeBt();
+                continue;
+            }
+            if (System.currentTimeMillis() - lastPong > 45000) {
+                Log.i(TAG, "通道无响应，重连");
+                closeBt();
+            }
+        }
     }
 
     /** 若已授予 WRITE_SECURE_SETTINGS，则自动把系统代理指到本地 */
@@ -123,8 +146,9 @@ public class WatchProxyService extends Service {
             if (f.type == Frames.OPEN_OK) {
                 st.ok = true;
                 st.opened.countDown();
-            } else if (f.type == Frames.OPEN_FAIL) {
-                st.ok = false;
+            } else if (f.type == Frames.PONG) {
+                lastPong = System.currentTimeMillis();
+            } else if (f.type == Frames.OPEN_FAIL) {                st.ok = false;
                 st.opened.countDown();
             } else if (f.type == Frames.DATA) {
                 st.queue.offer(f.payload);
@@ -282,6 +306,18 @@ public class WatchProxyService extends Service {
     public void onDestroy() {
         running = false;
         closeBt();
+        clearProxySetting();
         super.onDestroy();
+    }
+
+    /** 服务结束时撤掉系统代理，避免“代理没了但设置还在”导致整机断网 */
+    private void clearProxySetting() {
+        if (checkSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) return;
+        try {
+            android.provider.Settings.Global.putString(getContentResolver(),
+                    android.provider.Settings.Global.HTTP_PROXY, ":0");
+            Log.i(TAG, "已清除系统代理");
+        } catch (Exception ignored) {}
     }
 }

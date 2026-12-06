@@ -62,8 +62,11 @@ public class PhoneService extends Service {
             DataOutputStream out = new DataOutputStream(bt.getOutputStream());
             while (true) {
                 Frames.Frame f = Frames.read(in);
-                if (f.type == Frames.OPEN) {
-                    String hp = new String(f.payload, "UTF-8");
+                if (f.type == Frames.PING) {
+                    Frames.writeSmall(out, Frames.PONG, 0, "PONG");
+                    continue;
+                }
+                if (f.type == Frames.OPEN) {                    String hp = new String(f.payload, "UTF-8");
                     int idx = hp.lastIndexOf(':');
                     String host = hp.substring(0, idx);
                     int port = Integer.parseInt(hp.substring(idx + 1));
