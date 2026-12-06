@@ -29,25 +29,41 @@ public class PhoneService extends Service {
     private static final String CH = "btpipe";
 
     private volatile boolean running = true;
+    private volatile BluetoothServerSocket listener;
+    private volatile long lastAccept = System.currentTimeMillis();
 
     @Override
     public void onCreate() {
         super.onCreate();
         Log.i(TAG, "PhoneService 启动");
         new Thread(this::acceptLoop).start();
+        new Thread(this::watchdog).start();
+    }
+
+    /** 监听假死自愈：长时间没有新连接就强制重建监听套接字 */
+    private void watchdog() {
+        while (running) {
+            try { Thread.sleep(60000); } catch (InterruptedException ignored) {}
+            if (System.currentTimeMillis() - lastAccept > 300000 && listener != null) {
+                Log.i(TAG, "监听超过 5 分钟无连接，重建监听");
+                try { listener.close(); } catch (Exception ignored) {}
+            }
+        }
     }
 
     private void acceptLoop() {
         BluetoothAdapter ad = BluetoothAdapter.getDefaultAdapter();
         while (running) {
             try (BluetoothServerSocket ss = ad.listenUsingRfcommWithServiceRecord("BTPipe", SVC)) {
+                listener = ss;
                 Log.i(TAG, "服务端监听中");
                 while (running) {
                     final BluetoothSocket s = ss.accept();
+                    lastAccept = System.currentTimeMillis();
                     Log.i(TAG, "连接来自 " + s.getRemoteDevice().getAddress());
                     new Thread(() -> session(s)).start();
                 }
-            } catch (Exception e) {
+            } catch (Throwable e) {
                 Log.i(TAG, "监听异常: " + e);
                 try { Thread.sleep(1000); } catch (InterruptedException ignored) {}
             }

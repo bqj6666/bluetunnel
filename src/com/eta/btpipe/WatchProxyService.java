@@ -201,6 +201,12 @@ public class WatchProxyService extends Service {
         try {
             InputStream in = c.getInputStream();
             OutputStream out = c.getOutputStream();
+            if (bout == null) {
+                out.write("HTTP/1.1 502 Bad Gateway\r\n\r\n".getBytes("UTF-8"));
+                out.flush();
+                c.close();
+                return;
+            }
             String line = readLine(in);
             if (line == null) { c.close(); return; }
             String hostPort;
@@ -267,13 +273,15 @@ public class WatchProxyService extends Service {
     }
 
     private void send(int type, int id, byte[] data) {
-        try {
-            synchronized (wlock) {
-                if (bout == null) return;
-                Frames.write(bout, type, id, data, data == null ? 0 : data.length);
+        DataOutputStream out;
+        synchronized (wlock) {
+            out = bout;
+            if (out == null) return;
+            try {
+                Frames.write(out, type, id, data, data == null ? 0 : data.length);
+            } catch (Exception e) {
+                Log.i(TAG, "发送失败: " + e);
             }
-        } catch (Exception e) {
-            Log.i(TAG, "发送失败: " + e);
         }
     }
 
