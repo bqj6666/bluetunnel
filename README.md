@@ -88,7 +88,7 @@ Apache-2.0，见 [LICENSE](LICENSE)。
 
 ## 无通知部署（推荐）
 
-结论先行：**保留前台服务，但撤销通知权限**。这是实测在 Wear OS 上唯一「没有通知、又不会被杀」的组合。
+结论先行：**必须调用 startForeground，再撤销通知权限来隐藏通知**。这是实测在 Wear OS 上唯一「没有通知、又不会被杀」的组合。
 
 ```bash
 # 1) 撤销通知权限（前台服务通知即不再显示）
@@ -102,7 +102,7 @@ adb shell am start-foreground-service -n com.eta.btpipe/.PhoneService
 adb shell dumpsys deviceidle whitelist +com.eta.btpipe
 ```
 
-注意：v1.1 曾尝试完全不用前台服务（只 `am start-service`），在手表上服务记录会建立但进程立即消失，代理端口随之不可用，因此**不推荐**。
+注意：曾尝试完全不用前台服务（只 `am start-service` / 以 `start-foreground-service` 启动却不调 `startForeground`），两者都会导致进程在数秒内被系统回收：服务记录在、代理端口不监听、系统代理残留，表现为「突然断网」。v1.5 起恢复无条件 `startForeground`，通知靠撤销 POST_NOTIFICATIONS 隐藏。
 
 ## Shizuku 守护
 
