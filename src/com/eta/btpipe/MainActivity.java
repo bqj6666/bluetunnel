@@ -69,7 +69,7 @@ public class MainActivity extends Activity {
         boolean isWatch = getPackageManager().hasSystemFeature("android.hardware.type.watch");
         android.content.Intent svc = new android.content.Intent(this,
                 isWatch ? WatchProxyService.class : PhoneService.class);
-        startForegroundService(svc);
+        startService(svc);
         say(isWatch ? "手表模式: 代理服务已启动" : "手机模式: 服务端已启动");
     }
 

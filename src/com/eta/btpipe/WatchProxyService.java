@@ -49,14 +49,6 @@ public class WatchProxyService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
-        NotificationManager nm = getSystemService(NotificationManager.class);
-        nm.createNotificationChannel(new NotificationChannel("btpipe", "BT Pipe", NotificationManager.IMPORTANCE_MIN));
-        Notification n = new Notification.Builder(this, "btpipe")
-                .setContentTitle("BT Pipe")
-                .setContentText("蓝牙代理运行中")
-                .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-                .build();
-        startForeground(1, n);
         Log.i(TAG, "WatchProxyService 启动");
         ensureProxySetting();
         new Thread(this::btLoop).start();

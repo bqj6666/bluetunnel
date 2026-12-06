@@ -33,14 +33,6 @@ public class PhoneService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
-        NotificationManager nm = getSystemService(NotificationManager.class);
-        nm.createNotificationChannel(new NotificationChannel(CH, "BT Pipe", NotificationManager.IMPORTANCE_MIN));
-        Notification n = new Notification.Builder(this, CH)
-                .setContentTitle("BT Pipe")
-                .setContentText("蓝牙共享运行中")
-                .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-                .build();
-        startForeground(1, n);
         Log.i(TAG, "PhoneService 启动");
         new Thread(this::acceptLoop).start();
     }

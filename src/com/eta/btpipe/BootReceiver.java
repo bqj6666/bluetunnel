@@ -11,6 +11,6 @@ public class BootReceiver extends BroadcastReceiver {
     public void onReceive(Context ctx, Intent intent) {
         boolean isWatch = ctx.getPackageManager().hasSystemFeature("android.hardware.type.watch");
         Intent svc = new Intent(ctx, isWatch ? WatchProxyService.class : PhoneService.class);
-        ctx.startForegroundService(svc);
+        ctx.startService(svc);
     }
 }
