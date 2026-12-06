@@ -60,7 +60,7 @@ public class WatchProxyService extends Service {
     /** 心跳：通道假死时主动断开重连，避免代理端口挂着但不出网 */
     private void heartbeatLoop() {
         while (running) {
-            try { Thread.sleep(15000); } catch (InterruptedException ignored) {}
+            try { Thread.sleep(30000); } catch (InterruptedException ignored) {}
             if (bout == null) continue;
             try {
                 synchronized (wlock) {
@@ -71,7 +71,7 @@ public class WatchProxyService extends Service {
                 closeBt();
                 continue;
             }
-            if (System.currentTimeMillis() - lastPong > 45000) {
+            if (System.currentTimeMillis() - lastPong > 90000) {
                 Log.i(TAG, "通道无响应，重连");
                 closeBt();
             }
@@ -96,15 +96,18 @@ public class WatchProxyService extends Service {
 
     // ---------- 蓝牙单通道 ----------
     private void btLoop() {
+        int backoff = 1;
         while (running) {
             try {
                 connectOnce();
                 readLoop();
+                backoff = 1;
             } catch (Exception e) {
                 Log.i(TAG, "蓝牙通道断开: " + e);
             }
             closeBt();
-            try { Thread.sleep(1500); } catch (InterruptedException ignored) {}
+            try { Thread.sleep(backoff * 1000L); } catch (InterruptedException ignored) {}
+            backoff = Math.min(backoff * 2, 30);
         }
     }
 
