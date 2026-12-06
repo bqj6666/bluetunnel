@@ -85,3 +85,33 @@ SDK=/path/to/android-sdk BUILD_TOOLS=35.0.0 PLATFORM=android-35 ./build.sh
 ## 许可
 
 Apache-2.0，见 [LICENSE](LICENSE)。
+
+## 无通知部署（推荐）
+
+v1.1 起服务不再调用 `startForeground`，通知会彻底消失。代价是后台存活依赖系统策略，建议配合守护脚本。
+
+```bash
+# 1) 撤销通知权限（双保险）
+adb shell pm revoke com.eta.btpipe android.permission.POST_NOTIFICATIONS
+
+# 2) 普通方式启动服务
+adb shell am start-service -n com.eta.btpipe/.WatchProxyService
+adb shell am start-service -n com.eta.btpipe/.PhoneService
+
+# 3) 电池白名单，减少被杀
+adb shell dumpsys deviceidle whitelist +com.eta.btpipe
+```
+
+## Shizuku 守护
+
+手表端进程被回收后，用 Shizuku 的 shell 权限定期检查并拉起：
+
+```sh
+while true; do
+  pidof com.eta.btpipe >/dev/null 2>&1 || \
+    am start-service -n com.eta.btpipe/.WatchProxyService
+  sleep 60
+done
+```
+
+把上面这段放进 Shizuku 终端（或 rish）里常驻即可；手机端同理，目标换成 `.PhoneService`。
