@@ -6,6 +6,7 @@ plugins {
 android {
     namespace = "io.github.bqj6666.bluetunnel"
     compileSdk = 37
+    compileSdkMinor = 1
     buildToolsVersion = "37.0.0"
 
     defaultConfig {
@@ -56,9 +57,9 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.05.01"))
     implementation("androidx.compose.material:material-icons-extended")
     implementation("com.google.android.material:material:1.14.0")
-    implementation("androidx.compose.material3:material3:1.5.0")
-    implementation("androidx.wear.compose:compose-material3:1.7.2")
-    implementation("androidx.wear.compose:compose-foundation:1.7.2")
+    implementation("androidx.compose.material3:material3:1.6.0-alpha02")
+    implementation("androidx.wear.compose:compose-material3:1.8.0-alpha05")
+    implementation("androidx.wear.compose:compose-foundation:1.8.0-alpha05")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.activity:activity-compose:1.9.2")
 }
