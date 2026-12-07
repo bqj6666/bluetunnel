@@ -32,11 +32,13 @@
 
         <service
             android:name=".PhoneService"
+            android:stopWithTask="false"
             android:exported="true"
             android:foregroundServiceType="connectedDevice" />
 
         <service
             android:name=".WatchProxyService"
+            android:stopWithTask="false"
             android:exported="true"
             android:foregroundServiceType="connectedDevice" />
 

@@ -356,7 +356,26 @@ class WatchProxyService : Service() {
         return START_STICKY
     }
 
-    override fun onBind(intent: Intent?): IBinder? = null
+    
+    /** 从最近任务划掉后，用非唤醒 AlarmManager 拉回服务（对齐 FxxkMoondrop 的兜底策略） */
+    override fun onTaskRemoved(rootIntent: android.content.Intent?) {
+        super.onTaskRemoved(rootIntent)
+        runCatching {
+            val am = getSystemService(ALARM_SERVICE) as android.app.AlarmManager
+            val intent = android.content.Intent(this, this.javaClass)
+            val pi = android.app.PendingIntent.getService(
+                this, 0x6274, intent,
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+            )
+            am.set(
+                android.app.AlarmManager.RTC,
+                System.currentTimeMillis() + 3000, pi
+            )
+            flog("任务被移除，已安排 3 秒后拉回服务")
+        }
+    }
+
+override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onDestroy() {
         running = false
