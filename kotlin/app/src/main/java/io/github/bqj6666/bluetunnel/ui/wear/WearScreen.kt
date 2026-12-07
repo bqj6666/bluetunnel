@@ -92,8 +92,6 @@ fun WearScreen(
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
-                    item { Button(onClick = onStart, modifier = Modifier.fillMaxWidth()) { Text("启动") } }
-                    item { OutlinedButton(onClick = onStop, modifier = Modifier.fillMaxWidth()) { Text("停止") } }
                     item { OutlinedButton(onClick = onHeal, modifier = Modifier.fillMaxWidth()) { Text("修复通道") } }
                 }
 
