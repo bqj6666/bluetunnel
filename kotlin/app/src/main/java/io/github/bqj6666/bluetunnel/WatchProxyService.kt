@@ -70,6 +70,20 @@ class WatchProxyService : Service() {
             ).apply { setReferenceCounted(false); acquire(12 * 60 * 60 * 1000L) }
         }
         Thread { btLoop() }.start()
+        // 轻量状态同步：把真实通道状态回写给 UI，避免界面停在“未连接”
+        Thread {
+            while (running) {
+                runCatching {
+                    TunnelState.streams(streams.size)
+                    if (bt != null) {
+                        TunnelState.phase(TunnelState.Phase.CONNECTED, "蓝牙通道正常")
+                    } else if (TunnelState.state.value.phase == TunnelState.Phase.CONNECTED) {
+                        TunnelState.phase(TunnelState.Phase.IDLE, "等待通道建立")
+                    }
+                }
+                try { Thread.sleep(3000) } catch (_: InterruptedException) {}
+            }
+        }.also { it.isDaemon = true; it.name = "stateTicker" }.start()
         Thread { proxyLoop() }.start()
         Thread { heartbeatLoop() }.start()
     }
