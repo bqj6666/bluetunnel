@@ -52,8 +52,8 @@ android {
 dependencies {
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
-    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
-    implementation("androidx.compose.material3:material3:1.6.0-alpha02")
+    implementation(platform("androidx.compose:compose-bom:2026.05.01"))
+    implementation("androidx.compose.material3:material3:1.5.0")
     implementation("androidx.wear.compose:compose-material3:1.7.2")
     implementation("androidx.wear.compose:compose-foundation:1.7.2")
     implementation("androidx.compose.ui:ui")
