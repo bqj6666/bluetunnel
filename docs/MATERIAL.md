@@ -65,3 +65,19 @@ implementation("androidx.compose.material3:material3")
 - 需要：可直连 Google Maven 的网络 + compileSdk 36（platform-36 已下载）+ AGP ≥ 8.9
 
 满足条件后，改动仅三处：替换 BOM 与 material3 版本、`MaterialTheme` 换成 `MaterialExpressiveTheme`、手表换成 Wear `Scaffold`。
+
+## v3.1 图标与界面
+
+- 图标改为**白底**自适应图标：前景几何蓝牙符文 + 同心隧道环，`monochrome` 单色层支持 Material You 主题着色
+- 手机界面按 M3 结构重排：`TopAppBar` + 状态卡（圆点指示 + headline）+ 信息卡 + `Button`/`OutlinedButton`/`FilledTonalButton`
+- 颜色取自 `MaterialTheme.colorScheme`（`surfaceContainerLowest` / `primary` / `tertiary` / `error`），不写死颜色
+
+## 仍待解决：Expressive 依赖
+
+实测 `material3:1.6.0-alpha02` 可解析，但 `compose.animation:animation-graphics-android:1.14.0-alpha02` 在阿里云镜像只同步了 `.pom`、缺 `.aar`，Gradle 回退到 `.jar` 后判定失败；init 脚本又屏蔽了 `dl.google.com`。
+
+可行方案（任选一）：
+
+1. 放行 `dl.google.com`（删除 `~/.gradle/init.d/aliyun-mirror.gradle` 或用能直连的网络）
+2. 换用带完整 AAR 的镜像源
+3. 在能直连的机器上构建后把 AAR 缓存拷回来
