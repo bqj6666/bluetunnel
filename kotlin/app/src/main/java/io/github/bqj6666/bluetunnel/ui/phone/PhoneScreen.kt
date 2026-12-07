@@ -2,6 +2,10 @@ package io.github.bqj6666.bluetunnel.ui.phone
 
 import android.app.Activity
 import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -89,36 +93,27 @@ fun PhoneScreen(
             )
         },
         bottomBar = {
-            Surface(
-                shape = RoundedCornerShape(28.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 3.dp,
-                shadowElevation = 6.dp,
+            // 复刻 FxxkMoondrop：底部居中的悬浮胶囊，内边距 8dp、圆角 28dp、距底 24dp
+            Box(
                 modifier = Modifier
-                    .padding(horizontal = 24.dp, vertical = 12.dp)
                     .fillMaxWidth()
+                    .padding(bottom = 24.dp),
+                contentAlignment = Alignment.BottomCenter
             ) {
-            NavigationBar(containerColor = androidx.compose.ui.graphics.Color.Transparent,
-                modifier = Modifier.padding(horizontal = 4.dp)) {
-                NavigationBarItem(
-                    selected = page == 0,
-                    onClick = { page = 0 },
-                    icon = { Icon(Icons.Outlined.Home, null) },
-                    label = { Text("概览") }
-                )
-                NavigationBarItem(
-                    selected = page == 1,
-                    onClick = { page = 1 },
-                    icon = { Icon(Icons.Outlined.Settings, null) },
-                    label = { Text("设置") }
-                )
-                NavigationBarItem(
-                    selected = page == 2,
-                    onClick = { page = 2 },
-                    icon = { Icon(Icons.Outlined.Info, null) },
-                    label = { Text("关于") }
-                )
-            }
+                Row(
+                    modifier = Modifier
+                        .background(
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shape = RoundedCornerShape(28.dp)
+                        )
+                        .padding(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    NavCell(Icons.Outlined.Home, "概览", page == 0) { page = 0 }
+                    NavCell(Icons.Outlined.Settings, "设置", page == 1) { page = 1 }
+                    NavCell(Icons.Outlined.Info, "关于", page == 2) { page = 2 }
+                }
             }
         }
     ) { pad ->
@@ -319,4 +314,36 @@ private fun fmt(n: Long): String = when {
     n < 1024 -> "$n B"
     n < 1024 * 1024 -> "%.1f KB".format(n / 1024.0)
     else -> "%.1f MB".format(n / 1024.0 / 1024.0)
+}
+
+@Composable
+private fun NavCell(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer
+        else androidx.compose.ui.graphics.Color.Transparent,
+        contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+        else MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.height(40.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(icon, contentDescription = label, modifier = Modifier.size(24.dp))
+            androidx.compose.animation.AnimatedVisibility(visible = selected) {
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(start = 6.dp)
+                )
+            }
+        }
+    }
 }
