@@ -4,6 +4,10 @@ import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
@@ -22,6 +26,7 @@ import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.wear.compose.material3.FilledTonalButton
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
@@ -57,14 +62,12 @@ fun WearScreen(
         ) {
             item {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    val labels = listOf("概览", "设置", "关于")
-                    labels.forEachIndexed { i, l ->
+                    val icons = listOf(Icons.Outlined.Home, Icons.Outlined.Settings, Icons.Outlined.Info)
+                    icons.forEachIndexed { i, icon ->
                         if (i == page) {
-                            Button(onClick = { page = i }) { Text(l, style = MaterialTheme.typography.labelSmall) }
+                            Button(onClick = { page = i }) { Icon(icon, contentDescription = null) }
                         } else {
-                            FilledTonalButton(onClick = { page = i }) {
-                                Text(l, style = MaterialTheme.typography.labelSmall)
-                            }
+                            FilledTonalButton(onClick = { page = i }) { Icon(icon, contentDescription = null) }
                         }
                     }
                 }

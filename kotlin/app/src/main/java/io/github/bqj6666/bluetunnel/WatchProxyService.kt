@@ -49,6 +49,8 @@ class WatchProxyService : Service() {
     @Volatile private var lastPong = System.currentTimeMillis()
     @Volatile private var running = true
 
+    private var wakeLock: android.os.PowerManager.WakeLock? = null
+
     override fun onCreate() {
         super.onCreate()
         RUNNING = true
@@ -61,6 +63,12 @@ class WatchProxyService : Service() {
             .build())
         flog("WatchProxyService 启动")
         ensureProxySetting()
+        runCatching {
+            val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
+            wakeLock = pm.newWakeLock(
+                android.os.PowerManager.PARTIAL_WAKE_LOCK, "BlueTunnel::bt"
+            ).apply { setReferenceCounted(false); acquire(12 * 60 * 60 * 1000L) }
+        }
         Thread { btLoop() }.start()
         Thread { proxyLoop() }.start()
         Thread { heartbeatLoop() }.start()
@@ -339,6 +347,7 @@ class WatchProxyService : Service() {
     override fun onDestroy() {
         running = false
         RUNNING = false
+        runCatching { wakeLock?.release() }
         closeBt()
         clearProxySetting()
         super.onDestroy()

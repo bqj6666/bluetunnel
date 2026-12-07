@@ -43,11 +43,11 @@ jobs:
         working-directory: kotlin
         run: |
           echo "sdk.dir=$ANDROID_HOME" > local.properties
-          gradle assembleDebug --no-daemon --stacktrace
+          gradle assembleRelease --no-daemon --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: bluetunnel-debug
-          path: kotlin/app/build/outputs/apk/debug/*.apk
+          path: kotlin/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
