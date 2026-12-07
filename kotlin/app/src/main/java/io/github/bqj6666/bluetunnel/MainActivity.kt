@@ -17,7 +17,11 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        val isWatch = packageManager.hasSystemFeature("android.hardware.type.watch")
+        val isWatch = (resources.configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_TYPE_MASK) ==
+            android.content.res.Configuration.UI_MODE_TYPE_WATCH ||
+            packageManager.hasSystemFeature("android.hardware.type.watch") ||
+            packageManager.hasSystemFeature("android.hardware.type.watch.round")
         startServiceByRole(isWatch)
 
         TunnelState.shizuku(
