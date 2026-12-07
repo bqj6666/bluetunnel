@@ -74,6 +74,7 @@ class MainActivity : ComponentActivity() {
                 WearScreen(
                     onStart = { startServiceByRole(true) },
                     onHeal = { heal(true) },
+                    onRequestShizuku = { ShizukuBridge.request() },
                     onStop = {
                         stopService(android.content.Intent(this, WatchProxyService::class.java))
                         TunnelState.phase(TunnelState.Phase.IDLE, "已停止")

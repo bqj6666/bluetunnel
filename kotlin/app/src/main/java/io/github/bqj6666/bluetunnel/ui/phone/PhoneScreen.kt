@@ -14,9 +14,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bluetooth
-import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.PowerSettingsNew
 import androidx.compose.material.icons.outlined.Settings
@@ -50,7 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import io.github.bqj6666.bluetunnel.Diagnostics
+import io.github.bqj6666.bluetunnel.BuildConfig
 import io.github.bqj6666.bluetunnel.ShizukuBridge
 import io.github.bqj6666.bluetunnel.ui.TunnelState
 
@@ -67,9 +67,8 @@ fun PhoneScreen(
     val ctx = LocalContext.current
     val s by TunnelState.state.collectAsState()
     var page by remember { mutableIntStateOf(0) }
-    val prefs = remember { ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
+    val titles = listOf("概览", "设置", "关于")
 
-    val titles = listOf("概览", "网络体检", "设置")
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
         topBar = {
@@ -91,20 +90,20 @@ fun PhoneScreen(
                 NavigationBarItem(
                     selected = page == 1,
                     onClick = { page = 1 },
-                    icon = { Icon(Icons.Outlined.Build, null) },
-                    label = { Text("体检") }
+                    icon = { Icon(Icons.Outlined.Settings, null) },
+                    label = { Text("设置") }
                 )
                 NavigationBarItem(
                     selected = page == 2,
                     onClick = { page = 2 },
-                    icon = { Icon(Icons.Outlined.Settings, null) },
-                    label = { Text("设置") }
+                    icon = { Icon(Icons.Outlined.Info, null) },
+                    label = { Text("关于") }
                 )
             }
         }
     ) { pad ->
         Column(
-            modifier = Modifier
+            Modifier
                 .fillMaxSize()
                 .padding(pad)
                 .verticalScroll(rememberScrollState())
@@ -112,26 +111,21 @@ fun PhoneScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             when (page) {
-                0 -> OverviewPage(s, onStart, onStop, onHeal)
-                1 -> DiagnosticsPage(s)
-                else -> SettingsPage(s, prefs, onRequestShizuku)
+                0 -> OverviewActions(s, onStart, onStop)
+                1 -> SettingsPage(s, ctx, onRequestShizuku)
+                else -> AboutPage()
             }
         }
     }
 }
 
 @Composable
-private fun OverviewPage(
-    s: TunnelState.Snapshot,
-    onStart: () -> Unit,
-    onStop: () -> Unit,
-    onHeal: () -> Unit
-) {
+private fun OverviewActions(s: TunnelState.Snapshot, onStart: () -> Unit, onStop: () -> Unit) {
     StatusCard(s)
     ElevatedCard(Modifier.fillMaxWidth()) {
         ListItem(
             leadingContent = { Icon(Icons.Outlined.Dns, null) },
-            headlineContent = { Text("系统代理") },
+            headlineContent = { Text("手表代理地址") },
             supportingContent = { Text(s.proxy) }
         )
         ListItem(
@@ -141,15 +135,8 @@ private fun OverviewPage(
         )
         ListItem(
             leadingContent = { Icon(Icons.Outlined.Bluetooth, null) },
-            headlineContent = { Text("流量 上行 / 下行") },
+            headlineContent = { Text("上行 / 下行") },
             supportingContent = { Text("${fmt(s.txBytes)} / ${fmt(s.rxBytes)}") }
-        )
-        ListItem(
-            leadingContent = { Icon(Icons.Outlined.Settings, null) },
-            headlineContent = { Text("最近握手") },
-            supportingContent = {
-                Text(if (s.lastHandshakeMs >= 0) "${s.lastHandshakeMs} ms" else "暂无数据")
-            }
         )
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -164,74 +151,23 @@ private fun OverviewPage(
             Text("停止")
         }
     }
-    OutlinedButton(onClick = onHeal, modifier = Modifier.fillMaxWidth()) { Text("修复蓝牙通道") }
-}
-
-@Composable
-private fun DiagnosticsPage(s: TunnelState.Snapshot) {
-    var busy by remember { mutableStateOf(false) }
-    ElevatedCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(vertical = 8.dp)) {
-            Text(
-                "网络体检",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
-            )
-            if (s.checks.isEmpty()) {
-                Text(
-                    "点下方按钮运行（需要 Shizuku 授权）",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
-                )
-            }
-            s.checks.forEach { c ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(c.title, style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        c.detail,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (c.ok) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.error
-                    )
-                }
-            }
-            FilledTonalButton(
-                onClick = {
-                    busy = true
-                    Thread {
-                        TunnelState.checks(Diagnostics.run(false))
-                        busy = false
-                    }.start()
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
-                enabled = !busy
-            ) { Text(if (busy) "检查中…" else "重新体检") }
-        }
-    }
 }
 
 @Composable
 private fun SettingsPage(
     s: TunnelState.Snapshot,
-    prefs: android.content.SharedPreferences,
+    ctx: Context,
     onRequestShizuku: () -> Unit
 ) {
-    var captive by remember { mutableStateOf(prefs.getBoolean("captive_fix", false)) }
+    val prefs = remember { ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
     val granted = s.shizuku == "已授权"
+    var captive by remember { mutableStateOf(prefs.getBoolean("captive_fix", false)) }
 
     ElevatedCard(Modifier.fillMaxWidth()) {
         ListItem(
             leadingContent = { Icon(Icons.Outlined.Settings, null) },
             headlineContent = { Text("Shizuku") },
-            supportingContent = { Text(if (granted) "已授权，可用于体检与自愈" else "未授权") },
+            supportingContent = { Text(if (granted) "已授权" else "未授权") },
             trailingContent = {
                 FilledTonalButton(onClick = onRequestShizuku, enabled = !granted) {
                     Text(if (granted) "已授权" else "授权")
@@ -240,8 +176,8 @@ private fun SettingsPage(
         )
         ListItem(
             leadingContent = { Icon(Icons.Outlined.Dns, null) },
-            headlineContent = { Text("门户检测修正") },
-            supportingContent = { Text("把强制门户检测地址改成可直连的 204 地址，避免误判无网络") },
+            headlineContent = { Text("手表门户检测修正") },
+            supportingContent = { Text("由手表端执行（设置项持久化）") },
             trailingContent = {
                 Switch(
                     checked = captive,
@@ -249,11 +185,31 @@ private fun SettingsPage(
                         captive = on
                         prefs.edit().putBoolean("captive_fix", on).apply()
                         TunnelState.captive(on)
-                        if (on) ShizukuBridge.fixCaptivePortal()
+                        ShizukuBridge.fixCaptivePortal()
                     }
                 )
             }
         )
+    }
+}
+
+@Composable
+private fun AboutPage() {
+    ElevatedCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("BlueTunnel", style = MaterialTheme.typography.headlineSmall)
+            Text(
+                "版本 ${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）",
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Text("包名 io.github.bqj6666.bluetunnel", style = MaterialTheme.typography.bodySmall)
+            Text(
+                "蓝牙隧道：把手机的 VPN 出口借给手表，无需 Wi-Fi 与热点。",
+                style = MaterialTheme.typography.bodyMedium
+            )
+            Text("协议：帧多路复用（OPEN/DATA/CLOSE/PING/PONG）", style = MaterialTheme.typography.bodySmall)
+            Text("许可：MIT · github.com/bqj6666/bt-pipe", style = MaterialTheme.typography.bodySmall)
+        }
     }
 }
 
