@@ -43,6 +43,9 @@ fun WearScreen(
     val s by TunnelState.state.collectAsState()
     var page by remember { mutableIntStateOf(0) }
     val state = rememberScalingLazyListState()
+    val prefs = remember { ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
+    var captive by remember { mutableStateOf(prefs.getBoolean("captive_fix", false)) }
+    val granted = s.shizuku == "已授权"
 
     AppScaffold {
         ScalingLazyColumn(
@@ -95,9 +98,6 @@ fun WearScreen(
                 }
 
                 1 -> {
-                    val prefs = remember { ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
-                    var captive by remember { mutableStateOf(prefs.getBoolean("captive_fix", false)) }
-                    val granted = s.shizuku == "已授权"
                     item {
                         Button(
                             onClick = onRequestShizuku,
