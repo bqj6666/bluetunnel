@@ -219,7 +219,7 @@ class WatchProxyService : Service() {
             st = Stream(nextId++)
             streams[st.id] = st
         }
-        val out = bout ?: throw IllegalStateException("通道未建立")
+        val out = bout ?: throw java.io.IOException("通道未建立")
         synchronized(wlock) { Frames.writeSmall(out, Frames.OPEN, st.id, hostPort) }
         flog("OPEN sent id=${st.id} $hostPort")
         st.opened.await()

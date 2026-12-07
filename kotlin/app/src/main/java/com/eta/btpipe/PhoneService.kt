@@ -53,7 +53,7 @@ class PhoneService : Service() {
                     flog("服务端监听中")
                     while (running) {
                         val s = try {
-                            ss.accept(15000)
+                            ss.accept(300000)
                         } catch (e: java.io.IOException) {
                             flog("accept 超时/异常: $e，重建监听")
                             break
@@ -102,7 +102,7 @@ class PhoneService : Service() {
                             runCatching { t.close() }
                         }
                     }
-                    Frames.DATA -> targets[f.id]?.offer(f.payload)
+                    Frames.DATA -> targets[f.id]?.let { q -> runCatching { q.offer(f.payload, 5, java.util.concurrent.TimeUnit.SECONDS) } }
                     Frames.CLOSE -> {
                         targets.remove(f.id)
                         sockets.remove(f.id)?.let { runCatching { it.close() } }
