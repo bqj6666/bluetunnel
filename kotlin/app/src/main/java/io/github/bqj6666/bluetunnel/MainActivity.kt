@@ -41,6 +41,25 @@ class MainActivity : ComponentActivity() {
         TunnelState.phase(TunnelState.Phase.CONNECTING, "正在重建通道")
     }
 
+    override fun onResume() {
+        super.onResume()
+        refreshShizuku()
+        if (getSharedPreferences("bluetunnel", MODE_PRIVATE).getBoolean("captive_fix", false)) {
+            TunnelState.captive(true)
+            ShizukuBridge.fixCaptivePortal()
+        }
+    }
+
+    private fun refreshShizuku() {
+        TunnelState.shizuku(
+            when {
+                !ShizukuBridge.available() -> "未运行"
+                ShizukuBridge.granted() -> "已授权"
+                else -> "待授权"
+            }
+        )
+    }
+
     private fun startServiceByRole(isWatch: Boolean) {
         val cls = if (isWatch) WatchProxyService::class.java else PhoneService::class.java
         runCatching { startForegroundService(android.content.Intent(this, cls)) }

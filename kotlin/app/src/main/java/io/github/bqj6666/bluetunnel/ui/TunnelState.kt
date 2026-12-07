@@ -19,7 +19,8 @@ object TunnelState {
         val lastHandshakeMs: Long = -1,
         val txBytes: Long = 0,
         val rxBytes: Long = 0,
-        val checks: List<Diagnostics.Check> = emptyList()
+        val checks: List<Diagnostics.Check> = emptyList(),
+        val captiveFix: Boolean = false
     )
 
     private val _state = MutableStateFlow(Snapshot())
@@ -36,4 +37,5 @@ object TunnelState {
     fun addTx(n: Int) = update { it.copy(txBytes = it.txBytes + n) }
     fun addRx(n: Int) = update { it.copy(rxBytes = it.rxBytes + n) }
     fun checks(list: List<Diagnostics.Check>) = update { it.copy(checks = list) }
+    fun captive(on: Boolean) = update { it.copy(captiveFix = on) }
 }
