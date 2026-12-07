@@ -3,9 +3,7 @@ package io.github.bqj6666.bluetunnel
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import io.github.bqj6666.bluetunnel.ui.TunnelState
@@ -39,10 +37,9 @@ class MainActivity : ComponentActivity() {
         TunnelState.phase(TunnelState.Phase.CONNECTING, "服务已启动")
     }
 
-    @OptIn(ExperimentalMaterial3ExpressiveApi::class)
     @Composable
     private fun App(isWatch: Boolean) {
-        MaterialTheme(motionScheme = MotionScheme.expressive()) {
+        MaterialTheme {
             if (isWatch) {
                 WearScreen(
                     onStart = { startServiceByRole(true) },
