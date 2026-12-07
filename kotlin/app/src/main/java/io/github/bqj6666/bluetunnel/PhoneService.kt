@@ -44,7 +44,24 @@ class PhoneService : Service() {
             .build())
         flog("PhoneService 启动")
         Thread { acceptLoop() }.start()
+        // 每 3 秒按真实会话状态回写 UI，避免重开应用后一直显示“未连接”
+        Thread {
+            while (running) {
+                runCatching {
+                    if (sessionActive) {
+                        TunnelState.phase(TunnelState.Phase.CONNECTED, "手表已连接")
+                    } else if (TunnelState.state.value.phase == TunnelState.Phase.CONNECTED) {
+                        TunnelState.phase(TunnelState.Phase.IDLE, "等待手表连接")
+                    }
+                    TunnelState.streams(activeStreams)
+                }
+                try { Thread.sleep(3000) } catch (_: InterruptedException) {}
+            }
+        }.also { it.isDaemon = true; it.name = "stateTicker" }.start()
     }
+
+    @Volatile private var sessionActive = false
+    @Volatile private var activeStreams = 0
 
     private fun acceptLoop() {
         val ad = BluetoothAdapter.getDefaultAdapter()
@@ -60,6 +77,7 @@ class PhoneService : Service() {
                             break
                         }
                         flog("连接来自 ${s.remoteDevice.address}")
+                        sessionActive = true
                         TunnelState.phase(TunnelState.Phase.CONNECTED, "手表已连接")
                         Thread { session(s) }.start()
                     }
@@ -94,7 +112,8 @@ class PhoneService : Service() {
                             t.connect(InetSocketAddress(host, port), 9000)
                             val q = LinkedBlockingQueue<ByteArray>(256)
                             targets[f.id] = q
-                            TunnelState.streams(targets.size)
+                            activeStreams = targets.size
+                            TunnelState.streams(activeStreams)
                             sockets[f.id] = t
                             startWriter(t, q, f.id)
                             Frames.writeSmall(out, Frames.OPEN_OK, f.id, "OK")
@@ -112,13 +131,16 @@ class PhoneService : Service() {
                     }
                     Frames.CLOSE -> {
                         targets.remove(f.id)
-                        TunnelState.streams(targets.size)
+                        activeStreams = targets.size
+                        TunnelState.streams(activeStreams)
                         sockets.remove(f.id)?.let { runCatching { it.close() } }
                     }
                 }
             }
         } catch (e: Exception) {
             flog("会话结束: $e")
+            sessionActive = false
+            activeStreams = 0
             TunnelState.streams(0)
             TunnelState.phase(TunnelState.Phase.IDLE, "等待手表连接")
         } finally {
