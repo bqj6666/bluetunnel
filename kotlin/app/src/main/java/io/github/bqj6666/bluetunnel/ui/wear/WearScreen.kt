@@ -22,8 +22,8 @@ import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.Button
-import androidx.wear.compose.material3.Chip
 import androidx.wear.compose.material3.MaterialTheme
+import androidx.wear.compose.material3.FilledTonalButton
 import androidx.wear.compose.material3.OutlinedButton
 import androidx.wear.compose.material3.Text
 import io.github.bqj6666.bluetunnel.BuildConfig
@@ -165,11 +165,11 @@ private fun Row3(page: Int, onSelect: (Int) -> Unit) {
     ) {
         val labels = listOf("概览", "设置", "关于")
         labels.forEachIndexed { i, l ->
-            Chip(
-                label = { PageText(l) },
-                onClick = { onSelect(i) },
-                enabled = i != page
-            )
+            if (i == page) {
+                Button(onClick = { onSelect(i) }) { PageText(l) }
+            } else {
+                FilledTonalButton(onClick = { onSelect(i) }) { PageText(l) }
+            }
         }
     }
 }
