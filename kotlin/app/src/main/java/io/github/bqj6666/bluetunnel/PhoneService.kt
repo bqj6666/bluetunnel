@@ -175,10 +175,15 @@ class PhoneService : Service() {
                 this, 0x6274, intent,
                 android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
             )
-            am.set(
-                android.app.AlarmManager.RTC,
-                System.currentTimeMillis() + 3000, pi
-            )
+            // Doze 下 RTC 闹钟会被推迟，改用 allowWhileIdle
+            if (android.os.Build.VERSION.SDK_INT >= 23) {
+                am.setAndAllowWhileIdle(
+                    android.app.AlarmManager.RTC,
+                    System.currentTimeMillis() + 3000, pi
+                )
+            } else {
+                am.set(android.app.AlarmManager.RTC, System.currentTimeMillis() + 3000, pi)
+            }
             flog("任务被移除，已安排 3 秒后拉回服务")
         }
     }
