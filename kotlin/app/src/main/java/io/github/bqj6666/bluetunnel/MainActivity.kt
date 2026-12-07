@@ -3,7 +3,7 @@ package io.github.bqj6666.bluetunnel
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import io.github.bqj6666.bluetunnel.ui.TunnelState
@@ -39,7 +39,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun App(isWatch: Boolean) {
-        MaterialTheme {
+        MaterialExpressiveTheme {
             if (isWatch) {
                 WearScreen(
                     onStart = { startServiceByRole(true) },

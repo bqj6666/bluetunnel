@@ -6,8 +6,8 @@ plugins {
 
 android {
     namespace = "io.github.bqj6666.bluetunnel"
-    compileSdk = 37
-    buildToolsVersion = "37.0.0"
+    compileSdk = 35
+    buildToolsVersion = "35.0.0"
 
     defaultConfig {
         applicationId = "io.github.bqj6666.bluetunnel"
@@ -50,10 +50,10 @@ android {
 dependencies {
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
-    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
-    implementation("androidx.compose.material3:material3:1.6.0-alpha02")
-    implementation("androidx.wear.compose:compose-material3:1.8.0-alpha05")
-    implementation("androidx.wear.compose:compose-foundation:1.8.0-alpha05")
+    implementation(platform("androidx.compose:compose-bom:2025.10.00"))
+    implementation("androidx.compose.material3:material3")
+    implementation("androidx.wear.compose:compose-material3:1.6.2")
+    implementation("androidx.wear.compose:compose-foundation:1.6.2")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.activity:activity-compose:1.9.2")
 }
