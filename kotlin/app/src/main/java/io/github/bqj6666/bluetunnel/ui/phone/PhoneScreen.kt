@@ -2,8 +2,6 @@ package io.github.bqj6666.bluetunnel.ui.phone
 
 import android.app.Activity
 import android.content.Context
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -121,16 +119,10 @@ fun PhoneScreen(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Crossfade(
-                targetState = page,
-                animationSpec = tween(durationMillis = 220),
-                label = "page"
-            ) { p ->
-                when (p) {
-                    0 -> Overview(s, onStart, onStop, onHeal)
-                    1 -> SettingsPage(s, ctx, onRequestShizuku)
-                    else -> About()
-                }
+            when (page) {
+                0 -> Overview(s, onStart, onStop, onHeal)
+                1 -> SettingsPage(s, ctx, onRequestShizuku)
+                else -> About()
             }
         }
     }
