@@ -78,3 +78,16 @@ gradle assembleDebug          # 本机 PRoot 环境用系统 gradle 8.7
 ## 许可
 
 MIT
+
+## 相关项目与差异
+
+| 项目 | 做法 | 与本项目的关系 |
+|---|---|---|
+| [gnirehtet](https://github.com/Genymobile/gnirehtet) | 通过 ADB 反向共享网络：设备端 `VpnService` + 电脑端 relay | **架构近亲**（VpnService + 隧道 + relay），但依赖 ADB/主机，不走蓝牙 |
+| [VPNHotspot](https://github.com/Mygod/VPNHotspot) | root 下把手机 VPN 共享给热点/USB/蓝牙 tethering 客户端 | 思路相近，但只覆盖 tethering 客户端；Wear OS 的蓝牙代理不是 tethering 客户端，本项目因此存在 |
+| [vpn-hotspot-arm64](https://github.com/nikakvo/vpn-hotspot-arm64) | 同上，做成 KernelSU/Magisk 模块，带 kill switch | 若手表能作为 tethering 客户端，可直接用；实测不能 |
+| [Wireguard-Wear-Manager](https://github.com/TimofeyYa/Wireguard-Wear-Manager) | 手表上控制手机 WireGuard 的界面 | **互补**：它管手机隧道，本项目给手表供网 |
+| [tailware](https://github.com/vladbezm/tailware) | Wear OS 上的 tailnet 客户端（手表自己跑隧道） | 思路相近但前提是手表有 Wi-Fi，纯蓝牙不适用 |
+| [WearBrigde](https://github.com/799953468/WearBrigde) | 非三星手机与 Galaxy Watch 的功能桥接 + 三星健康区域解锁 | 同属“Wear OS 与非原厂手机桥接”，但不做网络共享 |
+
+**结论**：目前没有找到「纯蓝牙承载 + 手表本地代理 + 手机端 socket 出网」的同类实现，本项目在这一点上是空白的；gnirehtet 是最接近的参考架构。
