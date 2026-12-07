@@ -1,5 +1,7 @@
 package io.github.bqj6666.bluetunnel.ui
 
+import io.github.bqj6666.bluetunnel.Diagnostics
+
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -14,7 +16,10 @@ object TunnelState {
         val activeStreams: Int = 0,
         val proxy: String = "127.0.0.1:7890",
         val shizuku: String = "未运行",
-        val lastHandshakeMs: Long = -1
+        val lastHandshakeMs: Long = -1,
+        val txBytes: Long = 0,
+        val rxBytes: Long = 0,
+        val checks: List<Diagnostics.Check> = emptyList()
     )
 
     private val _state = MutableStateFlow(Snapshot())
@@ -28,4 +33,7 @@ object TunnelState {
     fun streams(n: Int) = update { it.copy(activeStreams = n) }
     fun handshake(ms: Long) = update { it.copy(lastHandshakeMs = ms) }
     fun shizuku(text: String) = update { it.copy(shizuku = text) }
+    fun addTx(n: Int) = update { it.copy(txBytes = it.txBytes + n) }
+    fun addRx(n: Int) = update { it.copy(rxBytes = it.rxBytes + n) }
+    fun checks(list: List<Diagnostics.Check>) = update { it.copy(checks = list) }
 }

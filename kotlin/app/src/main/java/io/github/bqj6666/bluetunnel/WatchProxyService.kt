@@ -28,6 +28,7 @@ class WatchProxyService : Service() {
     private fun flog(m: String) = FileLog.log(this, m)
 
     companion object {
+        const val ACTION_HEAL = "io.github.bqj6666.bluetunnel.HEAL"
         const val TAG = "BTPipe"
         const val PORT = 7890
         @Volatile var RUNNING = false
@@ -165,7 +166,10 @@ class WatchProxyService : Service() {
             when (f.type) {
                 Frames.OPEN_OK -> { st.ok = true; st.opened.countDown() }
                 Frames.OPEN_FAIL -> { st.ok = false; st.opened.countDown() }
-                Frames.DATA -> st.queue.offer(f.payload)
+                Frames.DATA -> {
+                    TunnelState.addRx(f.payload.size)
+                    st.queue.offer(f.payload)
+                }
                 Frames.CLOSE -> { st.closed = true; st.queue.offer(ByteArray(0)) }
             }
         }
@@ -299,6 +303,7 @@ class WatchProxyService : Service() {
     }
 
     private fun send(type: Int, id: Int, data: ByteArray?) {
+        if (type == Frames.DATA) TunnelState.addTx(data?.size ?: 0)
         val out = bout ?: return
         synchronized(wlock) {
             runCatching { Frames.write(out, type, id, data, data?.size ?: 0) }
@@ -319,7 +324,13 @@ class WatchProxyService : Service() {
         return if (sb.isEmpty()) null else sb.toString()
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_HEAL) {
+            flog("收到自愈请求：断开旧通道")
+            closeBt()
+        }
+        return START_STICKY
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 

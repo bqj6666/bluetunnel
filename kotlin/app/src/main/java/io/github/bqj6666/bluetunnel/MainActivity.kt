@@ -32,6 +32,15 @@ class MainActivity : ComponentActivity() {
         setContent { App(isWatch) }
     }
 
+    private fun heal(isWatch: Boolean) {
+        val cls = if (isWatch) WatchProxyService::class.java else PhoneService::class.java
+        runCatching {
+            startService(android.content.Intent(this, cls).setAction(WatchProxyService.ACTION_HEAL))
+        }
+        ShizukuBridge.fixCaptivePortal()
+        TunnelState.phase(TunnelState.Phase.CONNECTING, "正在重建通道")
+    }
+
     private fun startServiceByRole(isWatch: Boolean) {
         val cls = if (isWatch) WatchProxyService::class.java else PhoneService::class.java
         runCatching { startForegroundService(android.content.Intent(this, cls)) }
@@ -45,6 +54,7 @@ class MainActivity : ComponentActivity() {
             if (isWatch) {
                 WearScreen(
                     onStart = { startServiceByRole(true) },
+                    onHeal = { heal(true) },
                     onStop = {
                         stopService(android.content.Intent(this, WatchProxyService::class.java))
                         TunnelState.phase(TunnelState.Phase.IDLE, "已停止")
@@ -57,6 +67,7 @@ class MainActivity : ComponentActivity() {
                         stopService(android.content.Intent(this, PhoneService::class.java))
                         TunnelState.phase(TunnelState.Phase.IDLE, "已停止")
                     },
+                    onHeal = { heal(false) },
                     onRequestShizuku = { ShizukuBridge.request() }
                 )
             }

@@ -106,7 +106,10 @@ class PhoneService : Service() {
                             runCatching { t.close() }
                         }
                     }
-                    Frames.DATA -> targets[f.id]?.let { q -> runCatching { q.offer(f.payload, 5, java.util.concurrent.TimeUnit.SECONDS) } }
+                    Frames.DATA -> {
+                        TunnelState.addRx(f.payload.size)
+                        targets[f.id]?.let { q -> runCatching { q.offer(f.payload, 5, java.util.concurrent.TimeUnit.SECONDS) } }
+                    }
                     Frames.CLOSE -> {
                         targets.remove(f.id)
                         TunnelState.streams(targets.size)

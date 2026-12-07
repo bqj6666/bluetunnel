@@ -36,20 +36,25 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.github.bqj6666.bluetunnel.Diagnostics
 import io.github.bqj6666.bluetunnel.ui.TunnelState
 
-/** 手机端：Material 3 标准组件（TopAppBar + ElevatedCard + ListItem） */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PhoneScreen(
     onStart: () -> Unit,
     onStop: () -> Unit,
-    onRequestShizuku: () -> Unit
+    onRequestShizuku: () -> Unit,
+    onHeal: () -> Unit
 ) {
     val s by TunnelState.state.collectAsState()
+    var busy by remember { mutableStateOf(false) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -85,16 +90,63 @@ fun PhoneScreen(
                 )
                 ListItem(
                     leadingContent = { Icon(Icons.Outlined.Bluetooth, null) },
+                    headlineContent = { Text("流量 上行 / 下行") },
+                    supportingContent = { Text("${fmt(s.txBytes)} / ${fmt(s.rxBytes)}") }
+                )
+                ListItem(
+                    leadingContent = { Icon(Icons.Outlined.Settings, null) },
                     headlineContent = { Text("最近握手") },
                     supportingContent = {
                         Text(if (s.lastHandshakeMs >= 0) "${s.lastHandshakeMs} ms" else "暂无数据")
                     }
                 )
-                ListItem(
-                    leadingContent = { Icon(Icons.Outlined.Settings, null) },
-                    headlineContent = { Text("Shizuku 状态") },
-                    supportingContent = { Text(s.shizuku) }
-                )
+            }
+
+            ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(vertical = 8.dp)) {
+                    Text(
+                        "网络体检",
+                        style = MaterialTheme.typography.titleMedium,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)
+                    )
+                    if (s.checks.isEmpty()) {
+                        Text(
+                            "点下方按钮运行（需要 Shizuku 授权）",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+                        )
+                    }
+                    s.checks.forEach { c ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(c.title, style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                c.detail,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (c.ok) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.error
+                            )
+                        }
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            busy = true
+                            Thread {
+                                TunnelState.checks(Diagnostics.run(false))
+                                busy = false
+                            }.start()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 20.dp, vertical = 8.dp),
+                        enabled = !busy
+                    ) { Text(if (busy) "检查中…" else "重新体检") }
+                }
             }
 
             Row(
@@ -113,11 +165,20 @@ fun PhoneScreen(
                 }
             }
 
+            OutlinedButton(onClick = onHeal, modifier = Modifier.fillMaxWidth()) {
+                Text("修复蓝牙通道")
+            }
             FilledTonalButton(onClick = onRequestShizuku, modifier = Modifier.fillMaxWidth()) {
                 Text("请求 Shizuku 权限")
             }
         }
     }
+}
+
+private fun fmt(n: Long): String = when {
+    n < 1024 -> "$n B"
+    n < 1024 * 1024 -> "%.1f KB".format(n / 1024.0)
+    else -> "%.1f MB".format(n / 1024.0 / 1024.0)
 }
 
 @Composable

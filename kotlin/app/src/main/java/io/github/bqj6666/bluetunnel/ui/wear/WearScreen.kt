@@ -26,7 +26,8 @@ import io.github.bqj6666.bluetunnel.ui.TunnelState
 @Composable
 fun WearScreen(
     onStart: () -> Unit,
-    onStop: () -> Unit
+    onStop: () -> Unit,
+    onHeal: () -> Unit
 ) {
     val s by TunnelState.state.collectAsState()
 
@@ -56,6 +57,7 @@ fun WearScreen(
                 }
                 Button(onClick = onStart, modifier = Modifier.fillMaxWidth()) { Text("启动") }
                 OutlinedButton(onClick = onStop, modifier = Modifier.fillMaxWidth()) { Text("停止") }
+                OutlinedButton(onClick = onHeal, modifier = Modifier.fillMaxWidth()) { Text("修复通道") }
             }
         }
     }
