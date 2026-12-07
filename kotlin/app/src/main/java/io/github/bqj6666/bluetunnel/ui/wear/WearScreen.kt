@@ -120,6 +120,7 @@ private fun Settings(
         Text(if (granted) "Shizuku 已授权" else "授权 Shizuku", style = MaterialTheme.typography.labelMedium)
     }
     OutlinedButton(
+        enabled = granted,
         onClick = {
             captive = !captive
             prefs.edit().putBoolean("captive_fix", captive).apply()
@@ -128,7 +129,10 @@ private fun Settings(
         },
         modifier = Modifier.fillMaxWidth()
     ) {
-        Text("门户修正：${if (captive) "开" else "关"}", style = MaterialTheme.typography.labelMedium)
+        Text(
+            if (granted) "门户修正：${if (captive) "开" else "关"}" else "门户修正：需授权",
+            style = MaterialTheme.typography.labelMedium
+        )
     }
     Text("Shizuku：${s.shizuku}", style = MaterialTheme.typography.bodySmall)
 }

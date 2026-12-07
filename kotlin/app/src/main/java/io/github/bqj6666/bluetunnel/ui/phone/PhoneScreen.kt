@@ -177,9 +177,12 @@ private fun SettingsPage(
         ListItem(
             leadingContent = { Icon(Icons.Outlined.Dns, null) },
             headlineContent = { Text("手表门户检测修正") },
-            supportingContent = { Text("由手表端执行（设置项持久化）") },
+            supportingContent = {
+                Text(if (granted) "由手表端执行（设置项持久化）" else "需要 Shizuku 授权后才能开启")
+            },
             trailingContent = {
                 Switch(
+                    enabled = granted,
                     checked = captive,
                     onCheckedChange = { on ->
                         captive = on
