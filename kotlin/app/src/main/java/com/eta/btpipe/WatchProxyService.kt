@@ -1,0 +1,294 @@
+package com.eta.btpipe
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothSocket
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.IBinder
+import android.provider.Settings
+import android.util.Log
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
+
+/** 手表侧：常驻单条蓝牙通道 + 多路复用 + 本地 HTTP 代理 */
+class WatchProxyService : Service() {
+
+    companion object {
+        const val TAG = "BTPipe"
+        const val PORT = 7890
+        @Volatile var RUNNING = false
+    }
+
+    private class Stream(val id: Int) {
+        val queue = LinkedBlockingQueue<ByteArray>()
+        val opened = CountDownLatch(1)
+        @Volatile var ok = false
+        @Volatile var closed = false
+    }
+
+    @Volatile private var bt: BluetoothSocket? = null
+    @Volatile private var bout: DataOutputStream? = null
+    private val wlock = Any()
+    private val streams = HashMap<Int, Stream>()
+    private var nextId = 1
+    @Volatile private var lastPong = System.currentTimeMillis()
+    @Volatile private var running = true
+
+    override fun onCreate() {
+        super.onCreate()
+        RUNNING = true
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("btpipe", "BT Pipe", NotificationManager.IMPORTANCE_MIN))
+        startForeground(1, Notification.Builder(this, "btpipe")
+            .setContentTitle("BT Pipe")
+            .setContentText("蓝牙代理运行中")
+            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+            .build())
+        Log.i(TAG, "WatchProxyService 启动")
+        ensureProxySetting()
+        Thread { btLoop() }.start()
+        Thread { proxyLoop() }.start()
+        Thread { heartbeatLoop() }.start()
+    }
+
+    private fun ensureProxySetting() {
+        if (checkSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS) != PackageManager.PERMISSION_GRANTED) {
+            Log.i(TAG, "无 WRITE_SECURE_SETTINGS，跳过代理自动设置")
+            return
+        }
+        runCatching {
+            Settings.Global.putString(contentResolver, Settings.Global.HTTP_PROXY, "127.0.0.1:$PORT")
+            Log.i(TAG, "已自动设置系统代理 127.0.0.1:$PORT")
+        }
+    }
+
+    private fun clearProxySetting() {
+        if (checkSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS) != PackageManager.PERMISSION_GRANTED) return
+        runCatching {
+            Settings.Global.putString(contentResolver, Settings.Global.HTTP_PROXY, ":0")
+            Log.i(TAG, "已清除系统代理")
+        }
+    }
+
+    private fun btLoop() {
+        var backoff = 1
+        while (running) {
+            try {
+                connectOnce()
+                readLoop()
+                backoff = 1
+            } catch (e: Exception) {
+                Log.i(TAG, "蓝牙通道断开: $e")
+            }
+            closeBt()
+            try { Thread.sleep(backoff * 1000L) } catch (_: InterruptedException) {}
+            backoff = minOf(backoff * 2, 30)
+        }
+    }
+
+    private fun connectOnce() {
+        val ad = BluetoothAdapter.getDefaultAdapter()
+        var last: Exception? = null
+        for (d in ad.bondedDevices) {
+            try {
+                val s = d.createRfcommSocketToServiceRecord(PhoneService.SVC)
+                s.connect()
+                bt = s
+                bout = DataOutputStream(s.outputStream)
+                Log.i(TAG, "蓝牙通道已建立 -> ${d.address}")
+                return
+            } catch (e: Exception) { last = e }
+            try {
+                val m: java.lang.reflect.Method = d.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
+                val s = m.invoke(d, 1) as BluetoothSocket
+                s.connect()
+                bt = s
+                bout = DataOutputStream(s.outputStream)
+                Log.i(TAG, "蓝牙通道已建立(反射) -> ${d.address}")
+                return
+            } catch (e: Exception) { last = e }
+        }
+        throw last ?: Exception("无已配对设备")
+    }
+
+    private fun readLoop() {
+        val input = DataInputStream(bt!!.inputStream)
+        while (true) {
+            val f = Frames.read(input)
+            val st = streams[f.id] ?: continue
+            when (f.type) {
+                Frames.OPEN_OK -> { st.ok = true; st.opened.countDown() }
+                Frames.OPEN_FAIL -> { st.ok = false; st.opened.countDown() }
+                Frames.DATA -> st.queue.offer(f.payload)
+                Frames.CLOSE -> { st.closed = true; st.queue.offer(ByteArray(0)) }
+                Frames.PONG -> lastPong = System.currentTimeMillis()
+            }
+        }
+    }
+
+    private fun closeBt() {
+        runCatching { bt?.close() }
+        bt = null
+        bout = null
+        streams.values.forEach {
+            it.closed = true
+            it.opened.countDown()
+            it.queue.offer(ByteArray(0))
+        }
+    }
+
+    private fun heartbeatLoop() {
+        while (running) {
+            try { Thread.sleep(30000) } catch (_: InterruptedException) {}
+            val out = bout ?: continue
+            try {
+                synchronized(wlock) { Frames.writeSmall(out, Frames.PING, 0, "PING") }
+            } catch (e: Exception) {
+                Log.i(TAG, "心跳发送失败: $e")
+                closeBt()
+                continue
+            }
+            if (System.currentTimeMillis() - lastPong > 90000) {
+                Log.i(TAG, "通道无响应，重连")
+                closeBt()
+            }
+        }
+    }
+
+    private fun proxyLoop() {
+        while (running) {
+            try {
+                ServerSocket(PORT, 128, InetAddress.getByName("127.0.0.1")).use { ss ->
+                    Log.i(TAG, "本地代理 127.0.0.1:$PORT")
+                    while (true) {
+                        val c = ss.accept()
+                        Thread { handleClient(c) }.start()
+                    }
+                }
+            } catch (e: Exception) {
+                Log.i(TAG, "代理异常: $e")
+                try { Thread.sleep(1000) } catch (_: InterruptedException) {}
+            }
+        }
+    }
+
+    private fun openStream(hostPort: String): Stream {
+        val st: Stream
+        synchronized(this) {
+            st = Stream(nextId++)
+            streams[st.id] = st
+        }
+        val out = bout ?: throw IllegalStateException("通道未建立")
+        synchronized(wlock) { Frames.writeSmall(out, Frames.OPEN, st.id, hostPort) }
+        st.opened.await()
+        return st
+    }
+
+    private fun handleClient(c: Socket) {
+        var st: Stream? = null
+        try {
+            val ins = c.getInputStream()
+            val out = c.getOutputStream()
+            if (bout == null) {
+                out.write("HTTP/1.1 502 Bad Gateway\r\n\r\n".toByteArray())
+                out.flush(); c.close(); return
+            }
+            val line = readLine(ins) ?: run { c.close(); return }
+            var hostPort: String
+            var firstLine: String? = null
+            if (line.startsWith("CONNECT ")) {
+                hostPort = line.substring(8).split(" ")[0].trim()
+                var h = readLine(ins)
+                while (h != null && h.isNotEmpty()) h = readLine(ins)
+            } else if (line.startsWith("GET http") || line.startsWith("POST http")) {
+                val p = line.split(" ")
+                val url = p[1]
+                val rest = url.substring(url.indexOf("://") + 3)
+                val slash = rest.indexOf('/')
+                val host = if (slash > 0) rest.substring(0, slash) else rest
+                val path = if (slash > 0) rest.substring(slash) else "/"
+                hostPort = "$host:80"
+                firstLine = "${p[0]} $path ${if (p.size > 2) p[2] else "HTTP/1.1"}"
+            } else { c.close(); return }
+
+            st = openStream(hostPort)
+            if (!st.ok) {
+                out.write("HTTP/1.1 502 Bad Gateway\r\n\r\n".toByteArray())
+                out.flush(); c.close(); return
+            }
+            if (firstLine != null) send(Frames.DATA, st.id, "$firstLine\r\n".toByteArray())
+            else {
+                out.write("HTTP/1.1 200 Connection Established\r\n\r\n".toByteArray())
+                out.flush()
+            }
+            val fs = st
+            Thread {
+                val buf = ByteArray(4096)
+                try {
+                    while (true) {
+                        val n = ins.read(buf)
+                        if (n <= 0) break
+                        send(Frames.DATA, fs.id, buf.copyOf(n))
+                    }
+                } catch (_: Exception) {
+                } finally { send(Frames.CLOSE, fs.id, null) }
+            }.start()
+            while (true) {
+                val data = fs.queue.take()
+                if (data.isEmpty() && fs.closed) break
+                if (data.isNotEmpty()) { out.write(data); out.flush() }
+            }
+            c.close()
+        } catch (e: Exception) {
+            Log.i(TAG, "代理会话结束: $e")
+            runCatching { c.close() }
+        } finally {
+            st?.let { streams.remove(it.id) }
+        }
+    }
+
+    private fun send(type: Int, id: Int, data: ByteArray?) {
+        val out = bout ?: return
+        synchronized(wlock) {
+            runCatching { Frames.write(out, type, id, data, data?.size ?: 0) }
+        }
+    }
+
+    private fun readLine(ins: InputStream): String? {
+        val sb = StringBuilder()
+        try {
+            while (true) {
+                val c = ins.read()
+                if (c == -1) break
+                if (c == '\n'.code) break
+                if (c != '\r'.code) sb.append(c.toChar())
+                if (sb.length > 8192) break
+            }
+        } catch (_: Exception) { return null }
+        return if (sb.isEmpty()) null else sb.toString()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        running = false
+        RUNNING = false
+        closeBt()
+        clearProxySetting()
+        super.onDestroy()
+    }
+}
