@@ -61,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import io.github.bqj6666.bluetunnel.BuildConfig
 import io.github.bqj6666.bluetunnel.ShizukuBridge
 import io.github.bqj6666.bluetunnel.ui.TunnelState
@@ -86,18 +87,22 @@ fun PhoneScreen(
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+        containerColor = MaterialTheme.colorScheme.surface,
         topBar = {
             LargeTopAppBar(
                 title = {
                     Text(
                         "BlueTunnel",
-                        style = MaterialTheme.typography.displaySmall
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontSize = 28.sp,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Normal,
+                            letterSpacing = androidx.compose.ui.unit.TextUnit.Unspecified
+                        )
                     )
                 },
                 scrollBehavior = scrollBehavior,
                 colors = TopAppBarDefaults.largeTopAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
+                    containerColor = MaterialTheme.colorScheme.surface
                 )
             )
         },
