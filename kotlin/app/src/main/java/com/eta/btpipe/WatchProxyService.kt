@@ -4,6 +4,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import com.eta.btpipe.ui.TunnelState
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothSocket
@@ -97,7 +98,10 @@ class WatchProxyService : Service() {
                     reader.join(2000)
                     throw java.io.IOException("握手超时，丢弃旧通道")
                 }
+                TunnelState.phase(TunnelState.Phase.CONNECTED, "蓝牙通道已建立")
+                TunnelState.handshake(System.currentTimeMillis() - t0)
                 reader.join()
+                TunnelState.phase(TunnelState.Phase.ERROR, "通道断开")
                 backoff = 1
             } catch (e: Exception) {
                 flog("蓝牙通道断开: $e")

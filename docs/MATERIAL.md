@@ -46,3 +46,22 @@ implementation("androidx.compose.material3:material3")
 
 - Wear OS 的 Compose 与手机版 Material3 不能混用，需按设备分支
 - 界面不承担保活职责，服务仍独立前台运行
+
+## 当前落地状态（v2.2）
+
+已实现双 UI 骨架：
+
+| 位置 | 文件 | 说明 |
+|---|---|---|
+| 状态层 | `ui/TunnelState.kt` | 单例 `StateFlow`：阶段、活跃流、代理地址、Shizuku 状态、最近握手耗时 |
+| 手机 | `ui/phone/PhoneScreen.kt` | Material3：`Scaffold` + `TopAppBar` + 两张 `Card` + 操作按钮 |
+| 手表 | `ui/wear/WearScreen.kt` | 圆屏单列大字号布局（Material3 基础组件），Wear Compose 到位后替换 |
+| 入口 | `MainActivity.kt` | 按 `android.hardware.type.watch` 分流到两套 UI |
+
+## 升级到 M3 Expressive / Wear Expressive 的阻塞点
+
+- 需要 `androidx.compose.material3:1.6.0-alpha02`、`androidx.wear.compose:compose-material3:1.8.0-alpha05`、`compose-bom:2026.12.00`
+- 本机 Gradle 走阿里云镜像，**缺 `compose.animation:1.14.0-alpha02`**，依赖解析失败；`dl.google.com` 被 init 脚本屏蔽
+- 需要：可直连 Google Maven 的网络 + compileSdk 36（platform-36 已下载）+ AGP ≥ 8.9
+
+满足条件后，改动仅三处：替换 BOM 与 material3 版本、`MaterialTheme` 换成 `MaterialExpressiveTheme`、手表换成 Wear `Scaffold`。

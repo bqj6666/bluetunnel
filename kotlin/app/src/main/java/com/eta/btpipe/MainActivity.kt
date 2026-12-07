@@ -1,50 +1,63 @@
 package com.eta.btpipe
 
-import android.app.Activity
 import android.os.Bundle
-import android.util.TypedValue
-import android.widget.Button
-import android.widget.LinearLayout
-import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import com.eta.btpipe.ui.TunnelState
+import com.eta.btpipe.ui.phone.PhoneScreen
+import com.eta.btpipe.ui.wear.WearScreen
 
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(24, 48, 24, 24)
-        }
-        val tv = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            text = buildString {
-                val isWatch = packageManager.hasSystemFeature("android.hardware.type.watch")
-                append(if (isWatch) "手表模式\n" else "手机模式\n")
-                append("Shizuku: ")
-                append(
-                    when {
-                        !ShizukuBridge.available() -> "未运行"
-                        ShizukuBridge.granted() -> "已授权"
-                        else -> "待授权"
+
+        val isWatch = packageManager.hasSystemFeature("android.hardware.type.watch")
+        startServiceByRole(isWatch)
+
+        TunnelState.shizuku(
+            when {
+                !ShizukuBridge.available() -> "未运行"
+                ShizukuBridge.granted() -> "已授权"
+                else -> "待授权"
+            }
+        )
+        ShizukuBridge.request()
+
+        setContent { App(isWatch) }
+    }
+
+    private fun startServiceByRole(isWatch: Boolean) {
+        val cls = if (isWatch) WatchProxyService::class.java else PhoneService::class.java
+        runCatching { startForegroundService(android.content.Intent(this, cls)) }
+        GuardJob.schedule(this)
+        TunnelState.phase(TunnelState.Phase.CONNECTING, "服务已启动")
+    }
+
+    @Composable
+    private fun App(isWatch: Boolean) {
+        MaterialTheme {
+            if (isWatch) {
+                WearScreen(
+                    onStart = { startServiceByRole(true) },
+                    onStop = {
+                        stopService(android.content.Intent(this, WatchProxyService::class.java))
+                        TunnelState.phase(TunnelState.Phase.IDLE, "已停止")
                     }
+                )
+            } else {
+                PhoneScreen(
+                    onStart = { startServiceByRole(false) },
+                    onStop = {
+                        stopService(android.content.Intent(this, PhoneService::class.java))
+                        TunnelState.phase(TunnelState.Phase.IDLE, "已停止")
+                    },
+                    onRequestShizuku = { ShizukuBridge.request() }
                 )
             }
         }
-        root.addView(tv)
-        root.addView(Button(this).apply {
-            text = "请求 Shizuku 权限"
-            setOnClickListener { ShizukuBridge.request() }
-        })
-        root.addView(Button(this).apply {
-            text = "启动服务"
-            setOnClickListener {
-                val isWatch = packageManager.hasSystemFeature("android.hardware.type.watch")
-                val cls = if (isWatch) WatchProxyService::class.java else PhoneService::class.java
-                runCatching { startForegroundService(android.content.Intent(this@MainActivity, cls)) }
-                GuardJob.schedule(this@MainActivity)
-            }
-        })
-        setContentView(root)
-        ShizukuBridge.request()
     }
 }
