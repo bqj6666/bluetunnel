@@ -24,6 +24,8 @@ import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.Button
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.OutlinedButton
+import androidx.wear.compose.material3.PositionIndicator
+import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
 import io.github.bqj6666.bluetunnel.BuildConfig
 import io.github.bqj6666.bluetunnel.ShizukuBridge
@@ -48,6 +50,10 @@ fun WearScreen(
     val granted = s.shizuku == "已授权"
 
     AppScaffold {
+        ScreenScaffold(
+            scrollState = state,
+            positionIndicator = { PositionIndicator(scalingLazyListState = state) }
+        ) {
         ScalingLazyColumn(
             modifier = Modifier.fillMaxSize(),
             state = state,
@@ -152,6 +158,7 @@ fun WearScreen(
                     }
                 }
             }
+        }
         }
     }
 }
