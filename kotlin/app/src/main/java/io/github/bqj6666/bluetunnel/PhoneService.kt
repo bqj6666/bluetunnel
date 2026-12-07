@@ -1,4 +1,4 @@
-package com.eta.btpipe
+package io.github.bqj6666.bluetunnel
 
 import android.app.Notification
 import android.app.NotificationChannel

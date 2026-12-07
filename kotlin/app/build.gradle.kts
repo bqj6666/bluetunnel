@@ -5,16 +5,16 @@ plugins {
 }
 
 android {
-    namespace = "com.eta.btpipe"
+    namespace = "io.github.bqj6666.bluetunnel"
     compileSdk = 35
     buildToolsVersion = "35.0.0"
 
     defaultConfig {
-        applicationId = "com.eta.btpipe"
+        applicationId = "io.github.bqj6666.bluetunnel"
         minSdk = 30
         targetSdk = 35
-        versionCode = 30
-        versionName = "2.0"
+        versionCode = 40
+        versionName = "3.0"
     }
 
     signingConfigs {

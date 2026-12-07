@@ -1,4 +1,4 @@
-package com.eta.btpipe
+package io.github.bqj6666.bluetunnel
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -6,9 +6,9 @@ import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import com.eta.btpipe.ui.TunnelState
-import com.eta.btpipe.ui.phone.PhoneScreen
-import com.eta.btpipe.ui.wear.WearScreen
+import io.github.bqj6666.bluetunnel.ui.TunnelState
+import io.github.bqj6666.bluetunnel.ui.phone.PhoneScreen
+import io.github.bqj6666.bluetunnel.ui.wear.WearScreen
 
 class MainActivity : ComponentActivity() {
 

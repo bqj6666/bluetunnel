@@ -1,4 +1,4 @@
-package com.eta.btpipe.ui.wear
+package io.github.bqj6666.bluetunnel.ui.wear
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,7 +18,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.eta.btpipe.ui.TunnelState
+import io.github.bqj6666.bluetunnel.ui.TunnelState
 
 /**
  * 手表端界面：为圆屏设计的大字号单列布局。

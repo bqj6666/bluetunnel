@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## v3.0
+
+- 包名改为 `io.github.bqj6666.bluetunnel`，应用更名 **BlueTunnel（蓝隧）**
+- 新增自绘自适应图标（矢量前景 + 单色层，支持 Material You 主题）
+- 双 UI：手机 Material3、手表圆屏布局，状态层 `TunnelState`
+- 兼容 Shizuku 授权与 shell 兜底
+
+
 ## v2.0（未发版，Kotlin 重写）
 
 - 全量迁移到 Kotlin + Gradle 工程（`kotlin/`）

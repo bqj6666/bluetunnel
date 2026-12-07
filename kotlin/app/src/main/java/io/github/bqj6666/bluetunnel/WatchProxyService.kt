@@ -1,10 +1,10 @@
-package com.eta.btpipe
+package io.github.bqj6666.bluetunnel
 
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
-import com.eta.btpipe.ui.TunnelState
+import io.github.bqj6666.bluetunnel.ui.TunnelState
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothSocket

@@ -1,4 +1,4 @@
-package com.eta.btpipe.ui
+package io.github.bqj6666.bluetunnel.ui
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow

@@ -12,14 +12,16 @@
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
 
     <application
-        android:label="BT Pipe"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="BlueTunnel"
         android:usesCleartextTraffic="true"
         android:allowBackup="false">
 
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:label="BT Pipe">
+            android:label="BlueTunnel">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

@@ -1,4 +1,4 @@
-# BT Pipe
+# BlueTunnel
 
 把手机的 VPN 借给 Wear OS 手表的蓝牙隧道方案。手表不连 Wi-Fi、不开热点，靠一条常驻蓝牙通道（RFCOMM，多路复用）把流量送到手机，由手机以自己的全局 VPN 出网。
 
@@ -27,17 +27,17 @@ App → 127.0.0.1:7890（手表本地 HTTP 代理）
 adb install -r -g btpipe.apk
 
 # 解除系统后台冻结（重装后必须重跑）
-adb shell am set-standby-bucket com.eta.btpipe active
-adb shell dumpsys deviceidle whitelist +com.eta.btpipe
-adb shell cmd appops set com.eta.btpipe RUN_IN_BACKGROUND allow
-adb shell cmd appops set com.eta.btpipe RUN_ANY_IN_BACKGROUND allow
+adb shell am set-standby-bucket io.github.bqj6666.bluetunnel active
+adb shell dumpsys deviceidle whitelist +io.github.bqj6666.bluetunnel
+adb shell cmd appops set io.github.bqj6666.bluetunnel RUN_IN_BACKGROUND allow
+adb shell cmd appops set io.github.bqj6666.bluetunnel RUN_ANY_IN_BACKGROUND allow
 
 # 手表额外授予写系统代理的权限
-adb shell pm grant com.eta.btpipe android.permission.WRITE_SECURE_SETTINGS
+adb shell pm grant io.github.bqj6666.bluetunnel android.permission.WRITE_SECURE_SETTINGS
 
 # 启动（也可以直接点开 App）
-adb shell am start-foreground-service -n com.eta.btpipe/.WatchProxyService
-adb shell am start-foreground-service -n com.eta.btpipe/.PhoneService
+adb shell am start-foreground-service -n io.github.bqj6666.bluetunnel/.WatchProxyService
+adb shell am start-foreground-service -n io.github.bqj6666.bluetunnel/.PhoneService
 ```
 
 验证：

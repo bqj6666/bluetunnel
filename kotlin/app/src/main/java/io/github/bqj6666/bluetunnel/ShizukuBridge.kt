@@ -1,4 +1,4 @@
-package com.eta.btpipe
+package io.github.bqj6666.bluetunnel
 
 import android.content.pm.PackageManager
 import android.util.Log
@@ -41,7 +41,7 @@ object ShizukuBridge {
         }
     }
 
-    fun startWatchService() = shell("am start-foreground-service -n com.eta.btpipe/.WatchProxyService")
+    fun startWatchService() = shell("am start-foreground-service -n io.github.bqj6666.bluetunnel/.WatchProxyService")
 
-    fun startPhoneService() = shell("am start-foreground-service -n com.eta.btpipe/.PhoneService")
+    fun startPhoneService() = shell("am start-foreground-service -n io.github.bqj6666.bluetunnel/.PhoneService")
 }
