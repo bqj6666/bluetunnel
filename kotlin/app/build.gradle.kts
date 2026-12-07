@@ -19,7 +19,7 @@ android {
 
     signingConfigs {
         create("stable") {
-            storeFile = file("../../debug.keystore")
+            storeFile = file("debug-signing.jks")
             storePassword = "android"
             keyAlias = "btpipe"
             keyPassword = "android"
