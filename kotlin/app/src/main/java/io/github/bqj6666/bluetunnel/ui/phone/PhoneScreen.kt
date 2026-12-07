@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Context
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
@@ -87,7 +89,7 @@ fun PhoneScreen(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
         topBar = {
             LargeTopAppBar(
-                title = { Text(titles[page]) },
+                title = { Text("BlueTunnel") },
                 scrollBehavior = scrollBehavior,
                 colors = TopAppBarDefaults.largeTopAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
@@ -95,27 +97,16 @@ fun PhoneScreen(
             )
         },
         bottomBar = {
-            // 复刻 FxxkMoondrop：底部居中的悬浮胶囊，内边距 8dp、圆角 28dp、距底 24dp
-            Box(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 24.dp),
-                contentAlignment = Alignment.BottomCenter
+                    .padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier
-                        .background(
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            shape = RoundedCornerShape(28.dp)
-                        )
-                        .padding(8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    NavCell(Icons.Outlined.Home, "概览", page == 0) { page = 0 }
-                    NavCell(Icons.Outlined.Settings, "设置", page == 1) { page = 1 }
-                    NavCell(Icons.Outlined.Info, "关于", page == 2) { page = 2 }
-                }
+                BottomItem(Icons.Outlined.Home, "概览", page == 0) { page = 0 }
+                BottomItem(Icons.Outlined.Settings, "设置", page == 1) { page = 1 }
+                BottomItem(Icons.Outlined.Info, "关于", page == 2) { page = 2 }
             }
         }
     ) { pad ->
@@ -155,28 +146,61 @@ private fun Overview(
 ) {
     Card(
         shape = CARD_SHAPE,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer
+        ),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                StatusDot(s)
-                Spacer(Modifier.size(12.dp))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(20.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.24f),
+                shape = CircleShape,
+                modifier = Modifier.size(48.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        when (s.phase) {
+                            TunnelState.Phase.CONNECTED -> "✓"
+                            TunnelState.Phase.CONNECTING -> "…"
+                            else -> "!"
+                        },
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                }
+            }
+            Spacer(Modifier.size(16.dp))
+            Column(Modifier.weight(1f)) {
                 Text(
                     when (s.phase) {
-                        TunnelState.Phase.CONNECTED -> "已连接"
+                        TunnelState.Phase.CONNECTED -> "运行中"
                         TunnelState.Phase.CONNECTING -> "连接中"
-                        TunnelState.Phase.ERROR -> "连接异常"
+                        TunnelState.Phase.ERROR -> "异常"
                         else -> "未连接"
                     },
-                    style = MaterialTheme.typography.headlineSmall
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                Text(
+                    s.detail.ifBlank { "BlueTunnel" },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
                 )
             }
-            if (s.detail.isNotBlank()) {
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                shape = RoundedCornerShape(50)
+            ) {
                 Text(
-                    s.detail,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    "${s.activeStreams} 条连接",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                 )
             }
         }
@@ -357,5 +381,44 @@ private fun NavCell(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun BottomItem(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+    ) {
+        Surface(
+            color = if (selected) MaterialTheme.colorScheme.secondaryContainer
+            else androidx.compose.ui.graphics.Color.Transparent,
+            shape = RoundedCornerShape(50),
+            modifier = Modifier.size(width = 48.dp, height = 32.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    icon, contentDescription = label,
+                    tint = if (selected) MaterialTheme.colorScheme.onSecondaryContainer
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
+        Spacer(Modifier.size(2.dp))
+        Text(
+            label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (selected) MaterialTheme.colorScheme.onSurface
+            else MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
