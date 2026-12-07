@@ -1,6 +1,5 @@
 package io.github.bqj6666.bluetunnel.ui.wear
 
-import android.app.Activity
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -46,7 +45,6 @@ fun WearScreen(
 
     val prefs = remember { ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
     var captive by remember { mutableStateOf(prefs.getBoolean("captive_fix", false)) }
-    var themeMode by remember { mutableIntStateOf(prefs.getInt("theme_mode", 0)) }
     val granted = s.shizuku == "已授权"
 
     AppScaffold {
@@ -106,24 +104,6 @@ fun WearScreen(
                 }
 
                 1 -> {
-                    item {
-                        Text(
-                            "主题：${listOf("跟随", "浅色", "深色")[themeMode]}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    item {
-                        Button(
-                            onClick = {
-                                themeMode = (themeMode + 1) % 3
-                                prefs.edit().putInt("theme_mode", themeMode).apply()
-                                (ctx as? Activity)?.recreate()
-                            },
-                            modifier = Modifier.fillMaxWidth()
-                        ) { Text("切换主题") }
-                    }
                     item {
                         Button(
                             onClick = onRequestShizuku,
