@@ -81,3 +81,13 @@ implementation("androidx.compose.material3:material3")
 1. 放行 `dl.google.com`（删除 `~/.gradle/init.d/aliyun-mirror.gradle` 或用能直连的网络）
 2. 换用带完整 AAR 的镜像源
 3. 在能直连的机器上构建后把 AAR 缓存拷回来
+
+## 方案 1 实测结果（放行 dl.google.com）
+
+- 删除 `~/.gradle/init.d/aliyun-mirror.gradle` 后，Gradle 可直连 Google Maven，**依赖能下载**
+- 但 Expressive 依赖链要求更高的构建工具：
+ - `androidx.compose.ui:ui-android:1.14.0-alpha02` → 需要 **AGP ≥ 9.4.0**
+ - `androidx.compose.material3:1.5.0` / `wear.compose:1.7.2` → 需要 **AGP ≥ 9.1.0 + compileSdk 37**
+- AGP 9.x 要求 **Gradle 9.x**，而 Gradle 9.6 在本机 PRoot 环境启动即报 `Mount point not found`
+
+结论：**在能跑 Gradle 9 的机器上（或 x86_64 开发机）才能启用 Expressive**；本机只能停留在 Material 3 稳定版（1.3.x）的组件风格。
