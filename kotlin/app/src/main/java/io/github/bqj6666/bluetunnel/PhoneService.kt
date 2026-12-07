@@ -15,6 +15,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetSocketAddress
 import java.net.Socket
+import io.github.bqj6666.bluetunnel.ui.TunnelState
 import java.util.UUID
 import java.util.concurrent.LinkedBlockingQueue
 
@@ -59,6 +60,8 @@ class PhoneService : Service() {
                             break
                         }
                         flog("连接来自 ${s.remoteDevice.address}")
+                        TunnelState.phase(TunnelState.Phase.CONNECTED, "手表已连接")
+                        TunnelState.handshake(0)
                         Thread { session(s) }.start()
                     }
                 }
@@ -70,6 +73,7 @@ class PhoneService : Service() {
     }
 
     private fun session(bt: BluetoothSocket) {
+        // 会话期间状态由下面各处更新，退出时统一复位
         val targets = HashMap<Int, LinkedBlockingQueue<ByteArray>>()
         val sockets = HashMap<Int, Socket>()
         val wlock = Any()
@@ -91,6 +95,7 @@ class PhoneService : Service() {
                             t.connect(InetSocketAddress(host, port), 9000)
                             val q = LinkedBlockingQueue<ByteArray>(256)
                             targets[f.id] = q
+                            TunnelState.streams(targets.size)
                             sockets[f.id] = t
                             startWriter(t, q, f.id)
                             Frames.writeSmall(out, Frames.OPEN_OK, f.id, "OK")
@@ -105,12 +110,15 @@ class PhoneService : Service() {
                     Frames.DATA -> targets[f.id]?.let { q -> runCatching { q.offer(f.payload, 5, java.util.concurrent.TimeUnit.SECONDS) } }
                     Frames.CLOSE -> {
                         targets.remove(f.id)
+                        TunnelState.streams(targets.size)
                         sockets.remove(f.id)?.let { runCatching { it.close() } }
                     }
                 }
             }
         } catch (e: Exception) {
             flog("会话结束: $e")
+            TunnelState.streams(0)
+            TunnelState.phase(TunnelState.Phase.IDLE, "等待手表连接")
         } finally {
             sockets.values.forEach { runCatching { it.close() } }
             runCatching { bt.close() }

@@ -222,6 +222,7 @@ class WatchProxyService : Service() {
         synchronized(this) {
             st = Stream(nextId++)
             streams[st.id] = st
+            TunnelState.streams(streams.size)
         }
         val out = bout ?: throw java.io.IOException("通道未建立")
         synchronized(wlock) { Frames.writeSmall(out, Frames.OPEN, st.id, hostPort) }
@@ -290,7 +291,10 @@ class WatchProxyService : Service() {
             flog("代理会话结束: $e")
             runCatching { c.close() }
         } finally {
-            st?.let { streams.remove(it.id) }
+            st?.let {
+                streams.remove(it.id)
+                TunnelState.streams(streams.size)
+            }
         }
     }
 

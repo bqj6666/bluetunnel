@@ -36,7 +36,7 @@ class MainActivity : ComponentActivity() {
         val cls = if (isWatch) WatchProxyService::class.java else PhoneService::class.java
         runCatching { startForegroundService(android.content.Intent(this, cls)) }
         GuardJob.schedule(this)
-        TunnelState.phase(TunnelState.Phase.CONNECTING, "服务已启动")
+        TunnelState.phase(TunnelState.Phase.IDLE, "服务已启动，等待通道建立")
     }
 
     @Composable
