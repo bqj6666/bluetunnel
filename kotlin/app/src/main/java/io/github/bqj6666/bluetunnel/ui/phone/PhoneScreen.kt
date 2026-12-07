@@ -89,7 +89,17 @@ fun PhoneScreen(
             )
         },
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                tonalElevation = 3.dp,
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .padding(horizontal = 24.dp, vertical = 12.dp)
+                    .fillMaxWidth()
+            ) {
+            NavigationBar(containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                modifier = Modifier.padding(horizontal = 4.dp)) {
                 NavigationBarItem(
                     selected = page == 0,
                     onClick = { page = 0 },
@@ -108,6 +118,7 @@ fun PhoneScreen(
                     icon = { Icon(Icons.Outlined.Info, null) },
                     label = { Text("关于") }
                 )
+            }
             }
         }
     ) { pad ->
@@ -223,7 +234,6 @@ private fun SettingsPage(
 ) {
     val prefs = remember { ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
     val granted = s.shizuku == "已授权"
-    var captive by remember { mutableStateOf(prefs.getBoolean("captive_fix", false)) }
     var themeMode by remember { mutableIntStateOf(prefs.getInt("theme_mode", 0)) }
 
     SectionTitle("权限")
@@ -264,32 +274,6 @@ private fun SettingsPage(
         )
     }
 
-    SectionTitle("手表")
-    Card(
-        shape = CARD_SHAPE,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        ListItem(
-            leadingContent = { Icon(Icons.Outlined.Dns, null) },
-            headlineContent = { Text("门户检测修正") },
-            supportingContent = {
-                Text(if (granted) "由手表端执行，设置项持久化" else "需要 Shizuku 授权后才能开启")
-            },
-            trailingContent = {
-                Switch(
-                    enabled = granted,
-                    checked = captive,
-                    onCheckedChange = { on ->
-                        captive = on
-                        prefs.edit().putBoolean("captive_fix", on).apply()
-                        TunnelState.captive(on)
-                        if (on) ShizukuBridge.fixCaptivePortal()
-                    }
-                )
-            }
-        )
-    }
 }
 
 @Composable
