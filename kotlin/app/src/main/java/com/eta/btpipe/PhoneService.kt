@@ -9,7 +9,6 @@ import android.bluetooth.BluetoothServerSocket
 import android.bluetooth.BluetoothSocket
 import android.content.Intent
 import android.os.IBinder
-import android.util.Log
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.InputStream
@@ -17,9 +16,12 @@ import java.io.OutputStream
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.UUID
+import java.util.concurrent.LinkedBlockingQueue
 
 /** 手机侧：蓝牙服务端 + 多路复用转发 */
 class PhoneService : Service() {
+
+    private fun flog(m: String) = FileLog.log(this, m)
 
     companion object {
         const val TAG = "BTPipe"
@@ -39,7 +41,7 @@ class PhoneService : Service() {
             .setContentText("蓝牙共享运行中")
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .build())
-        Log.i(TAG, "PhoneService 启动")
+        flog("PhoneService 启动")
         Thread { acceptLoop() }.start()
     }
 
@@ -48,30 +50,37 @@ class PhoneService : Service() {
         while (running) {
             try {
                 ad.listenUsingRfcommWithServiceRecord("BTPipe", SVC).use { ss: BluetoothServerSocket ->
-                    Log.i(TAG, "服务端监听中")
+                    flog("服务端监听中")
                     while (running) {
-                        val s = ss.accept()
-                        Log.i(TAG, "连接来自 ${s.remoteDevice.address}")
+                        val s = try {
+                            ss.accept(15000)
+                        } catch (e: java.io.IOException) {
+                            flog("accept 超时/异常: $e，重建监听")
+                            break
+                        }
+                        flog("连接来自 ${s.remoteDevice.address}")
                         Thread { session(s) }.start()
                     }
                 }
             } catch (t: Throwable) {
-                Log.i(TAG, "监听异常: $t")
+                flog("监听异常: $t")
                 try { Thread.sleep(1000) } catch (_: InterruptedException) {}
             }
         }
     }
 
     private fun session(bt: BluetoothSocket) {
-        val targets = HashMap<Int, Socket>()
+        val targets = HashMap<Int, LinkedBlockingQueue<ByteArray>>()
+        val sockets = HashMap<Int, Socket>()
         val wlock = Any()
         try {
             val input = DataInputStream(bt.inputStream)
             val out = DataOutputStream(bt.outputStream)
             while (true) {
                 val f = Frames.read(input)
+                flog("frame type=${f.type} id=${f.id} len=${f.payload.size}")
                 when (f.type) {
-                    Frames.PING -> Frames.writeSmall(out, Frames.PONG, 0, "PONG")
+                    Frames.PING -> synchronized(wlock) { Frames.writeSmall(out, Frames.PONG, 0, "PONG") }
                     Frames.OPEN -> {
                         val hp = String(f.payload, Charsets.UTF_8)
                         val idx = hp.lastIndexOf(':')
@@ -80,29 +89,48 @@ class PhoneService : Service() {
                         val t = Socket()
                         try {
                             t.connect(InetSocketAddress(host, port), 9000)
-                            targets[f.id] = t
+                            val q = LinkedBlockingQueue<ByteArray>(256)
+                            targets[f.id] = q
+                            sockets[f.id] = t
+                            startWriter(t, q, f.id)
                             Frames.writeSmall(out, Frames.OPEN_OK, f.id, "OK")
-                            Log.i(TAG, "stream ${f.id} -> $hp")
+                            flog("stream ${f.id} -> $hp")
                             pump(f.id, t, out, wlock)
                         } catch (e: Exception) {
                             Frames.writeSmall(out, Frames.OPEN_FAIL, f.id, e.toString())
-                            Log.i(TAG, "stream ${f.id} 失败 $e")
+                            flog("stream ${f.id} 失败 $e")
                             runCatching { t.close() }
                         }
                     }
-                    Frames.DATA -> targets[f.id]?.let {
-                        it.getOutputStream().write(f.payload)
-                        it.getOutputStream().flush()
+                    Frames.DATA -> targets[f.id]?.offer(f.payload)
+                    Frames.CLOSE -> {
+                        targets.remove(f.id)
+                        sockets.remove(f.id)?.let { runCatching { it.close() } }
                     }
-                    Frames.CLOSE -> targets.remove(f.id)?.let { runCatching { it.close() } }
                 }
             }
         } catch (e: Exception) {
-            Log.i(TAG, "会话结束: $e")
+            flog("会话结束: $e")
         } finally {
-            targets.values.forEach { runCatching { it.close() } }
+            sockets.values.forEach { runCatching { it.close() } }
             runCatching { bt.close() }
         }
+    }
+
+    private fun startWriter(t: Socket, q: LinkedBlockingQueue<ByteArray>, id: Int) {
+        Thread {
+            try {
+                val os = t.getOutputStream()
+                while (true) {
+                    val d = q.take()
+                    if (d.isEmpty()) break
+                    os.write(d); os.flush()
+                }
+            } catch (_: Exception) {
+            } finally {
+                runCatching { t.close() }
+            }
+        }.start()
     }
 
     private fun pump(id: Int, t: Socket, out: DataOutputStream, wlock: Any) {

@@ -16,9 +16,19 @@ android {
         versionName = "2.0"
     }
 
+    signingConfigs {
+        create("stable") {
+            storeFile = file("../../debug.keystore")
+            storePassword = "android"
+            keyAlias = "btpipe"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
-        release {
+        getByName("release") {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("stable")
         }
     }
 

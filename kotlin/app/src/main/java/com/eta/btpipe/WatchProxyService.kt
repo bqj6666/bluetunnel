@@ -11,7 +11,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.IBinder
 import android.provider.Settings
-import android.util.Log
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.InputStream
@@ -24,6 +23,8 @@ import java.util.concurrent.LinkedBlockingQueue
 
 /** 手表侧：常驻单条蓝牙通道 + 多路复用 + 本地 HTTP 代理 */
 class WatchProxyService : Service() {
+
+    private fun flog(m: String) = FileLog.log(this, m)
 
     companion object {
         const val TAG = "BTPipe"
@@ -56,7 +57,7 @@ class WatchProxyService : Service() {
             .setContentText("蓝牙代理运行中")
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .build())
-        Log.i(TAG, "WatchProxyService 启动")
+        flog("WatchProxyService 启动")
         ensureProxySetting()
         Thread { btLoop() }.start()
         Thread { proxyLoop() }.start()
@@ -65,12 +66,12 @@ class WatchProxyService : Service() {
 
     private fun ensureProxySetting() {
         if (checkSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS) != PackageManager.PERMISSION_GRANTED) {
-            Log.i(TAG, "无 WRITE_SECURE_SETTINGS，跳过代理自动设置")
+            flog("无 WRITE_SECURE_SETTINGS，跳过代理自动设置")
             return
         }
         runCatching {
             Settings.Global.putString(contentResolver, Settings.Global.HTTP_PROXY, "127.0.0.1:$PORT")
-            Log.i(TAG, "已自动设置系统代理 127.0.0.1:$PORT")
+            flog("已自动设置系统代理 127.0.0.1:$PORT")
         }
     }
 
@@ -78,7 +79,7 @@ class WatchProxyService : Service() {
         if (checkSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS) != PackageManager.PERMISSION_GRANTED) return
         runCatching {
             Settings.Global.putString(contentResolver, Settings.Global.HTTP_PROXY, ":0")
-            Log.i(TAG, "已清除系统代理")
+            flog("已清除系统代理")
         }
     }
 
@@ -87,10 +88,19 @@ class WatchProxyService : Service() {
         while (running) {
             try {
                 connectOnce()
-                readLoop()
+                val t0 = System.currentTimeMillis()
+                lastPong = t0
+                val reader = Thread { runCatching { readLoop() }.onFailure { flog("readLoop: $it") } }
+                reader.start()
+                if (!waitPong(t0)) {
+                    closeBt()
+                    reader.join(2000)
+                    throw java.io.IOException("握手超时，丢弃旧通道")
+                }
+                reader.join()
                 backoff = 1
             } catch (e: Exception) {
-                Log.i(TAG, "蓝牙通道断开: $e")
+                flog("蓝牙通道断开: $e")
             }
             closeBt()
             try { Thread.sleep(backoff * 1000L) } catch (_: InterruptedException) {}
@@ -98,25 +108,44 @@ class WatchProxyService : Service() {
         }
     }
 
+    /** 建链后 PING/PONG 验证通道是否真活，避免复用僵尸连接 */
+    private fun waitPong(t0: Long): Boolean {
+        val out = bout ?: return false
+        return try {
+            synchronized(wlock) { Frames.writeSmall(out, Frames.PING, 0, "PING") }
+            val deadline = t0 + 6000
+            while (System.currentTimeMillis() < deadline) {
+                if (lastPong > t0) return true
+                Thread.sleep(100)
+            }
+            flog("握手超时")
+            false
+        } catch (e: Exception) {
+            flog("握手异常: $e")
+            false
+        }
+    }
+
     private fun connectOnce() {
         val ad = BluetoothAdapter.getDefaultAdapter()
         var last: Exception? = null
         for (d in ad.bondedDevices) {
+            // 先试固定通道 1（与可用版本一致），失败再走 SDP
+            try {
+                val m = d.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
+                val s = m.invoke(d, 1) as BluetoothSocket
+                s.connect()
+                bt = s
+                bout = DataOutputStream(s.outputStream)
+                flog("蓝牙通道已建立(反射) -> ${d.address}")
+                return
+            } catch (e: Exception) { last = e }
             try {
                 val s = d.createRfcommSocketToServiceRecord(PhoneService.SVC)
                 s.connect()
                 bt = s
                 bout = DataOutputStream(s.outputStream)
-                Log.i(TAG, "蓝牙通道已建立 -> ${d.address}")
-                return
-            } catch (e: Exception) { last = e }
-            try {
-                val m: java.lang.reflect.Method = d.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
-                val s = m.invoke(d, 1) as BluetoothSocket
-                s.connect()
-                bt = s
-                bout = DataOutputStream(s.outputStream)
-                Log.i(TAG, "蓝牙通道已建立(反射) -> ${d.address}")
+                flog("蓝牙通道已建立 -> ${d.address}")
                 return
             } catch (e: Exception) { last = e }
         }
@@ -127,13 +156,13 @@ class WatchProxyService : Service() {
         val input = DataInputStream(bt!!.inputStream)
         while (true) {
             val f = Frames.read(input)
+            if (f.type == Frames.PONG) { lastPong = System.currentTimeMillis(); continue }
             val st = streams[f.id] ?: continue
             when (f.type) {
                 Frames.OPEN_OK -> { st.ok = true; st.opened.countDown() }
                 Frames.OPEN_FAIL -> { st.ok = false; st.opened.countDown() }
                 Frames.DATA -> st.queue.offer(f.payload)
                 Frames.CLOSE -> { st.closed = true; st.queue.offer(ByteArray(0)) }
-                Frames.PONG -> lastPong = System.currentTimeMillis()
             }
         }
     }
@@ -156,12 +185,12 @@ class WatchProxyService : Service() {
             try {
                 synchronized(wlock) { Frames.writeSmall(out, Frames.PING, 0, "PING") }
             } catch (e: Exception) {
-                Log.i(TAG, "心跳发送失败: $e")
+                flog("心跳发送失败: $e")
                 closeBt()
                 continue
             }
             if (System.currentTimeMillis() - lastPong > 90000) {
-                Log.i(TAG, "通道无响应，重连")
+                flog("通道无响应，重连")
                 closeBt()
             }
         }
@@ -171,14 +200,14 @@ class WatchProxyService : Service() {
         while (running) {
             try {
                 ServerSocket(PORT, 128, InetAddress.getByName("127.0.0.1")).use { ss ->
-                    Log.i(TAG, "本地代理 127.0.0.1:$PORT")
+                    flog("本地代理 127.0.0.1:$PORT")
                     while (true) {
                         val c = ss.accept()
                         Thread { handleClient(c) }.start()
                     }
                 }
             } catch (e: Exception) {
-                Log.i(TAG, "代理异常: $e")
+                flog("代理异常: $e")
                 try { Thread.sleep(1000) } catch (_: InterruptedException) {}
             }
         }
@@ -192,7 +221,9 @@ class WatchProxyService : Service() {
         }
         val out = bout ?: throw IllegalStateException("通道未建立")
         synchronized(wlock) { Frames.writeSmall(out, Frames.OPEN, st.id, hostPort) }
+        flog("OPEN sent id=${st.id} $hostPort")
         st.opened.await()
+        flog("OPEN result id=${st.id} ok=${st.ok}")
         return st
     }
 
@@ -252,7 +283,7 @@ class WatchProxyService : Service() {
             }
             c.close()
         } catch (e: Exception) {
-            Log.i(TAG, "代理会话结束: $e")
+            flog("代理会话结束: $e")
             runCatching { c.close() }
         } finally {
             st?.let { streams.remove(it.id) }
