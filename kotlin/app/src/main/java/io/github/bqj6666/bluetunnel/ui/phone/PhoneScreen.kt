@@ -89,7 +89,12 @@ fun PhoneScreen(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
         topBar = {
             LargeTopAppBar(
-                title = { Text("BlueTunnel") },
+                title = {
+                    Text(
+                        "BlueTunnel",
+                        style = MaterialTheme.typography.displaySmall
+                    )
+                },
                 scrollBehavior = scrollBehavior,
                 colors = TopAppBarDefaults.largeTopAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
@@ -97,16 +102,25 @@ fun PhoneScreen(
             )
         },
         bottomBar = {
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 8.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(bottom = 20.dp),
+                contentAlignment = Alignment.BottomCenter
             ) {
-                BottomItem(Icons.Outlined.Home, "概览", page == 0) { page = 0 }
-                BottomItem(Icons.Outlined.Settings, "设置", page == 1) { page = 1 }
-                BottomItem(Icons.Outlined.Info, "关于", page == 2) { page = 2 }
+                Row(
+                    modifier = Modifier
+                        .background(
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shape = RoundedCornerShape(28.dp)
+                        )
+                        .padding(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    NavCell(Icons.Outlined.Home, "概览", page == 0) { page = 0 }
+                    NavCell(Icons.Outlined.Settings, "设置", page == 1) { page = 1 }
+                    NavCell(Icons.Outlined.Info, "关于", page == 2) { page = 2 }
+                }
             }
         }
     ) { pad ->
