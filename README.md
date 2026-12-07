@@ -132,3 +132,30 @@ done
 - 服务内 `RUNNING` 静态标记用于判断存活
 
 > 尝试过接入 Shizuku API（`dev.rikka.shizuku:api` + `provider`）以 shell 身份兜底拉起，但手工构建（无 Gradle/AIDL）缺少 `moe.shizuku.server.*` 桩类，启动即 `ClassNotFoundException`，已回退，不建议在无 Gradle 的构建方式下接 Shizuku。
+
+## Kotlin/Gradle 版（v2.0）
+
+源码在 `kotlin/`，构建：
+
+```bash
+cd kotlin && ./gradlew assembleDebug    # 或 gradle assembleDebug
+```
+
+### 升级方式（重要）
+
+**只做覆盖安装，不要卸载重装**：
+
+```bash
+adb install -r -g app-debug.apk
+```
+
+- 卸载会重置系统的后台冻结豁免（standby bucket / deviceidle 白名单 / appops），必须重跑：
+
+```bash
+adb shell am set-standby-bucket com.eta.btpipe active
+adb shell dumpsys deviceidle whitelist +com.eta.btpipe
+adb shell cmd appops set com.eta.btpipe RUN_IN_BACKGROUND allow
+adb shell cmd appops set com.eta.btpipe RUN_ANY_IN_BACKGROUND allow
+```
+
+- 覆盖安装要求签名一致，请固定使用同一 keystore；换签名会触发 `INSTALL_FAILED_UPDATE_INCOMPATIBLE`，只能卸载，等于丢掉豁免
