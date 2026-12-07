@@ -162,6 +162,7 @@ private fun SettingsPage(
     val prefs = remember { ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE) }
     val granted = s.shizuku == "已授权"
     var captive by remember { mutableStateOf(prefs.getBoolean("captive_fix", false)) }
+    var themeMode by remember { mutableIntStateOf(prefs.getInt("theme_mode", 0)) }
 
     ElevatedCard(Modifier.fillMaxWidth()) {
         ListItem(
@@ -172,6 +173,20 @@ private fun SettingsPage(
                 FilledTonalButton(onClick = onRequestShizuku, enabled = !granted) {
                     Text(if (granted) "已授权" else "授权")
                 }
+            }
+        )
+        ListItem(
+            leadingContent = { Icon(Icons.Outlined.Settings, null) },
+            headlineContent = { Text("主题") },
+            supportingContent = {
+                Text(listOf("跟随系统", "浅色", "深色")[themeMode])
+            },
+            trailingContent = {
+                FilledTonalButton(onClick = {
+                    themeMode = (themeMode + 1) % 3
+                    prefs.edit().putInt("theme_mode", themeMode).apply()
+                    (ctx as? android.app.Activity)?.recreate()
+                }) { Text("切换") }
             }
         )
         ListItem(

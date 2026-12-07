@@ -5,7 +5,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.compose.material3.MaterialExpressiveTheme
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -79,8 +78,16 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun App(isWatch: Boolean) {
-        val dark = isSystemInDarkTheme()
         val ctx = LocalContext.current
+        val mode = ctx.getSharedPreferences("bluetunnel", android.content.Context.MODE_PRIVATE)
+            .getInt("theme_mode", 0)
+        val dark = when (mode) {
+            1 -> false
+            2 -> true
+            else -> (ctx.resources.configuration.uiMode and
+                    android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                    android.content.res.Configuration.UI_MODE_NIGHT_YES
+        }
         val scheme = if (android.os.Build.VERSION.SDK_INT >= 31) {
             if (dark) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
         } else {
