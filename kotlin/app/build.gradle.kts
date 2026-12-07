@@ -5,8 +5,8 @@ plugins {
 
 android {
     namespace = "io.github.bqj6666.bluetunnel"
-    compileSdk = 36
-    buildToolsVersion = "36.0.0"
+    compileSdk = 37
+    buildToolsVersion = "37.0.0"
 
     defaultConfig {
         applicationId = "io.github.bqj6666.bluetunnel"
