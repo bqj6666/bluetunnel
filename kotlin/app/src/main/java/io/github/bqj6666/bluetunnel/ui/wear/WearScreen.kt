@@ -3,7 +3,10 @@ package io.github.bqj6666.bluetunnel.ui.wear
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.Alignment
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Info
@@ -25,6 +28,7 @@ import androidx.wear.compose.foundation.lazy.AutoCenteringParams
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material3.AppScaffold
+import androidx.wear.compose.material3.PositionIndicator
 import androidx.wear.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.wear.compose.material3.FilledTonalButton
@@ -53,6 +57,7 @@ fun WearScreen(
     val granted = s.shizuku == "已授权"
 
     AppScaffold {
+        Box(Modifier.fillMaxSize()) {
         ScalingLazyColumn(
             modifier = Modifier.fillMaxSize(),
             state = listState,
@@ -150,6 +155,13 @@ fun WearScreen(
                     }
                 }
             }
+        }
+            PositionIndicator(
+                scalingLazyListState = listState,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 2.dp)
+            )
         }
     }
 }
