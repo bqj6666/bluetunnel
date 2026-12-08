@@ -1,5 +1,8 @@
 # BlueTunnel
 
+**Language**: [English](README.en.md) · [简体中文](README.md)
+
+
 ![build](https://github.com/bqj6666/bluetunnel/actions/workflows/build.yml/badge.svg)
 ![minSdk](https://img.shields.io/badge/minSdk-30-3ddc84)
 ![license](https://img.shields.io/badge/license-MIT-blue)
