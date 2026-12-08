@@ -72,9 +72,6 @@ CI produces the APK (`.github/workflows/build.yml`):
 - Compose BOM 2026.12.00, `material3 1.6.0-alpha02`, `wear.compose 1.8.0-alpha05`
 - Output: `kotlin/app/build/outputs/apk/release/*.apk`
 
-> Gradle 9 cannot run inside the PRoot environment used on-device, so builds are
-> delegated to GitHub Actions.
-
 ## Layout
 
 | Path | Purpose |
