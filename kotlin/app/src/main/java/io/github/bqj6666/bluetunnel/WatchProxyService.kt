@@ -214,7 +214,7 @@ class WatchProxyService : Service() {
 
     private fun heartbeatLoop() {
         while (running) {
-            try { Thread.sleep(30000) } catch (_: InterruptedException) {}
+            try { Thread.sleep(15000) } catch (_: InterruptedException) {}
             val out = bout ?: continue
             try {
                 synchronized(wlock) { Frames.writeSmall(out, Frames.PING, 0, "PING") }
@@ -223,8 +223,8 @@ class WatchProxyService : Service() {
                 closeBt()
                 continue
             }
-            if (System.currentTimeMillis() - lastPong > 90000) {
-                flog("通道无响应，重连")
+            if (System.currentTimeMillis() - lastPong > 45000) {
+                flog("通道无响应(>45s)，重连")
                 closeBt()
             }
         }
