@@ -78,6 +78,7 @@ class PhoneService : Service() {
                         }
                         flog("连接来自 ${s.remoteDevice.address}")
                         sessionActive = true
+                        TunnelState.watch(s.remoteDevice.name ?: s.remoteDevice.address)
                         TunnelState.phase(TunnelState.Phase.CONNECTED, "手表已连接")
                         Thread { session(s) }.start()
                     }

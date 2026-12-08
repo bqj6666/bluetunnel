@@ -216,7 +216,7 @@ private fun Overview(
                 shape = RoundedCornerShape(50)
             ) {
                 Text(
-                    "${s.activeStreams} 条连接",
+                    if (s.watchName.isNotBlank()) s.watchName else "${s.activeStreams} 条连接",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -251,19 +251,19 @@ private fun Overview(
     }
 
     SectionTitle("操作")
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Button(onClick = onStart, modifier = Modifier.weight(1f)) {
-            Icon(Icons.Outlined.PlayArrow, null, Modifier.size(18.dp))
-            Spacer(Modifier.size(8.dp))
-            Text("启动")
-        }
-        OutlinedButton(onClick = onStop, modifier = Modifier.weight(1f)) {
-            Icon(Icons.Outlined.PowerSettingsNew, null, Modifier.size(18.dp))
-            Spacer(Modifier.size(8.dp))
-            Text("停止")
-        }
+    val running = s.phase == TunnelState.Phase.CONNECTED ||
+        s.phase == TunnelState.Phase.CONNECTING
+    Button(
+        onClick = { if (running) onStop() else onStart() },
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Icon(
+            if (running) Icons.Outlined.PowerSettingsNew else Icons.Outlined.PlayArrow,
+            null, Modifier.size(18.dp)
+        )
+        Spacer(Modifier.size(8.dp))
+        Text(if (running) "停止服务" else "启动服务")
     }
-    FilledTonalButton(onClick = onHeal, modifier = Modifier.fillMaxWidth()) { Text("修复蓝牙通道") }
 }
 
 @Composable
@@ -305,11 +305,28 @@ private fun SettingsPage(
             headlineContent = { Text("主题") },
             supportingContent = { Text(listOf("跟随系统", "浅色", "深色")[themeMode]) },
             trailingContent = {
-                FilledTonalButton(onClick = {
-                    themeMode = (themeMode + 1) % 3
-                    prefs.edit().putInt("theme_mode", themeMode).apply()
-                    (ctx as? Activity)?.recreate()
-                }) { Text("切换") }
+                var open by remember { mutableStateOf(false) }
+                Box {
+                    FilledTonalButton(onClick = { open = true }) {
+                        Text(listOf("跟随系统", "浅色", "深色")[themeMode])
+                    }
+                    androidx.compose.material3.DropdownMenu(
+                        expanded = open,
+                        onDismissRequest = { open = false }
+                    ) {
+                        listOf("跟随系统", "浅色", "深色").forEachIndexed { i, label ->
+                            androidx.compose.material3.DropdownMenuItem(
+                                text = { Text(label) },
+                                onClick = {
+                                    open = false
+                                    themeMode = i
+                                    prefs.edit().putInt("theme_mode", i).apply()
+                                    (ctx as? Activity)?.recreate()
+                                }
+                            )
+                        }
+                    }
+                }
             }
         )
     }
