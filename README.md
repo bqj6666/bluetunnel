@@ -1,46 +1,56 @@
-# BlueTunnel
+# BlueTunnel（蓝隧）
 
-把手机的 VPN 借给 Wear OS 手表的蓝牙隧道方案。手表不连 Wi-Fi、不开热点，靠一条常驻蓝牙通道（RFCOMM，多路复用）把流量送到手机，由手机以自己的全局 VPN 出网。
+[![build](https://github.com/bqj6666/bluetunnel/actions/workflows/build.yml/badge.svg)](https://github.com/bqj6666/bluetunnel/actions/workflows/build.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![minSdk](https://img.shields.io/badge/minSdk-30-3ddc84)
+![targetSdk](https://img.shields.io/badge/targetSdk-35-3ddc84)
+
+把手机的 VPN 出口借给 Wear OS 手表用的**纯蓝牙隧道**。手表不需要 Wi-Fi、不需要热点，
+所有流量通过一条常驻 RFCOMM 通道多路复用到手机，由手机以自己的全局 VPN 出网。
 
 ```
-App → 127.0.0.1:7890（手表本地 HTTP 代理）
-        │  帧协议：OPEN / DATA / CLOSE / PING / PONG
+手表应用 → 127.0.0.1:7890（本地 HTTP 代理）
+        │  帧协议 OPEN / DATA / CLOSE / PING / PONG
         ▼
-   蓝牙 RFCOMM 单通道（多路复用）
+   RFCOMM 单通道（多路复用）
         ▼
 手机 PhoneService ──► 真实 socket ──► 手机全局 VPN ──► Internet
 ```
 
-## 特性
+## 功能
 
 - **单通道多路复用**：一条蓝牙连接承载所有 TCP 流，不受 RFCOMM 通道数限制
-- **每流独立写队列**：一条慢流不会阻塞整条通道（修复过 42 秒延迟的坑）
-- **心跳与重连**：30 秒 PING / 90 秒超时、指数退避 1→30 秒
-- **无通知**：前台服务 + 撤销 `POST_NOTIFICATIONS`，实测无通知且不被杀
-- **自恢复**：`BootReceiver` 开机启动、`GuardJob`（15 分钟）检查拉起、Shizuku 可作 shell 兜底
-- **自动连接**：打开 App 或开机后自动连，无需手动点“连接”
+- **每流独立写队列**：一条慢流不阻塞整条通道（修过 40 秒级延迟的真 bug）
+- **无通知**：前台服务 + 撤销 `POST_NOTIFICATIONS`，实测无通知且不被回收
+- **划掉后台自愈**：`stopWithTask=false` + `onTaskRemoved` 用 `allowWhileIdle` 闹钟 3 秒拉回
+- **手表防息屏掉线**：服务持有 `PARTIAL_WAKE_LOCK`
+- **状态真实**：两端每 3 秒回写真实阶段/连接数/流量，不会假「未连接」
+- **网络体检**：用 Shizuku 只读执行 `settings`/`dumpsys`，检查代理、蓝牙、VPN、门户地址
+- **官方组件界面**：手机 Material 3（大标题栏、28dp 卡片、悬浮胶囊底栏）；手表 Wear Material 3（`ScreenScaffold` + 官方滚动位置指示条）
 
-## 快速开始
+## 安装
 
 ```bash
-# 两端各装一次（后续只做覆盖安装）
-adb install -r -g btpipe.apk
+# 两端各装一次；后续一律覆盖安装（不要卸载，会丢冻结豁免）
+adb install -r -g bluetunnel-release.apk
+```
 
-# 解除系统后台冻结（重装后必须重跑）
+**授予手表写系统代理的权限**：
+
+```bash
+adb shell pm grant io.github.bqj6666.bluetunnel android.permission.WRITE_SECURE_SETTINGS
+```
+
+**解除系统后台冻结**（重装后必须重跑）：
+
+```bash
 adb shell am set-standby-bucket io.github.bqj6666.bluetunnel active
 adb shell dumpsys deviceidle whitelist +io.github.bqj6666.bluetunnel
 adb shell cmd appops set io.github.bqj6666.bluetunnel RUN_IN_BACKGROUND allow
 adb shell cmd appops set io.github.bqj6666.bluetunnel RUN_ANY_IN_BACKGROUND allow
-
-# 手表额外授予写系统代理的权限
-adb shell pm grant io.github.bqj6666.bluetunnel android.permission.WRITE_SECURE_SETTINGS
-
-# 启动（也可以直接点开 App）
-adb shell am start-foreground-service -n io.github.bqj6666.bluetunnel/.WatchProxyService
-adb shell am start-foreground-service -n io.github.bqj6666.bluetunnel/.PhoneService
 ```
 
-验证：
+**验证**：
 
 ```bash
 adb shell settings get global http_proxy        # 期望 127.0.0.1:7890
@@ -48,46 +58,46 @@ adb shell curl -s -x 127.0.0.1:7890 -o /dev/null -w '%{http_code}\n' \
   https://connectivitycheck.gstatic.com/generate_204   # 期望 204
 ```
 
-## 工程结构
+## Shizuku（可选）
 
-| 路径 | 说明 |
-|---|---|
-| `kotlin/` | Kotlin + Gradle 主工程（当前主线） |
-| `kotlin/app/src/main/java/com/eta/btpipe/` | 服务、帧协议、守护、Shizuku 桥 |
-| `docs/PROTOCOL.md` | 帧协议与时序 |
-| `docs/TROUBLESHOOTING.md` | 踩坑记录（含 8 条硬坑） |
-| `docs/ECG-TODO.md` | ECG 权益排查归档（与本项目无关，留档） |
-| `docs/MATERIAL.md` | Material 界面改造计划 |
+装上 [Shizuku](https://shizuku.rikka.app/) 或 Whizuku（Wear OS）并授权后，
+以下能力可用：
+
+- 服务被杀时以 shell 身份兜底拉起
+- 网络体检（只读 `settings get` / `dumpsys`）
+- 门户检测地址修正（`settings put global captive_portal_http_url`）
+
+未授权时相关开关自动置灰。
 
 ## 构建
 
-```bash
-cd kotlin
-export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-arm64
-gradle assembleDebug          # 本机 PRoot 环境用系统 gradle 8.7
-```
+CI 负责出包（`.github/workflows/build.yml`）：
 
-工具链现状见 [DEVELOPMENT.md](DEVELOPMENT.md)。
+- Gradle 9.6 / AGP 9.4.1 / 内建 Kotlin
+- `compileSdk 37.2`、`compileSdkMinor = 2`、`buildTools 37.0.0`
+- Compose BOM 2026.12.00、`material3 1.6.0-alpha02`、`wear.compose 1.8.0-alpha05`
+- 产物：`kotlin/app/build/outputs/apk/release/*.apk`
 
-## 限制
+> 本机（Android 上的 PRoot 环境）跑不了 Gradle 9，所以本地只做代码修改与验证，
+> 构建统一交给 GitHub Actions。
 
-- 走系统 HTTP 代理，只覆盖尊重代理的应用（Gmail / Gemini 已验证）
+## 仓库结构
+
+| 路径 | 说明 |
+|---|---|
+| `kotlin/` | Kotlin + Gradle 主工程 |
+| `kotlin/app/src/main/java/io/github/bqj6666/bluetunnel/` | 服务、帧协议、Shizuku 桥、UI |
+| `docs/PROTOCOL.md` | 帧协议与时序 |
+| `docs/TROUBLESHOOTING.md` | 踩坑记录 |
+| `docs/MATERIAL.md` | 界面规范与复刻记录 |
+| `.github/workflows/build.yml` | CI 出包 |
+
+## 已知限制
+
+- 只走系统 HTTP 代理，覆盖尊重代理的应用；**不做全局透明代理**（需 root/tun）
 - 蓝牙带宽约 1–2 Mbps，适合文本与同步，不适合大文件
-- 手表端需前台服务保活；重装后必须重跑冻结豁免命令
+- 手表端依赖前台服务存活；ROM 的杀后台策略仍可能影响
 
 ## 许可
 
 MIT
-
-## 相关项目与差异
-
-| 项目 | 做法 | 与本项目的关系 |
-|---|---|---|
-| [gnirehtet](https://github.com/Genymobile/gnirehtet) | 通过 ADB 反向共享网络：设备端 `VpnService` + 电脑端 relay | **架构近亲**（VpnService + 隧道 + relay），但依赖 ADB/主机，不走蓝牙 |
-| [VPNHotspot](https://github.com/Mygod/VPNHotspot) | root 下把手机 VPN 共享给热点/USB/蓝牙 tethering 客户端 | 思路相近，但只覆盖 tethering 客户端；Wear OS 的蓝牙代理不是 tethering 客户端，本项目因此存在 |
-| [vpn-hotspot-arm64](https://github.com/nikakvo/vpn-hotspot-arm64) | 同上，做成 KernelSU/Magisk 模块，带 kill switch | 若手表能作为 tethering 客户端，可直接用；实测不能 |
-| [Wireguard-Wear-Manager](https://github.com/TimofeyYa/Wireguard-Wear-Manager) | 手表上控制手机 WireGuard 的界面 | **互补**：它管手机隧道，本项目给手表供网 |
-| [tailware](https://github.com/vladbezm/tailware) | Wear OS 上的 tailnet 客户端（手表自己跑隧道） | 思路相近但前提是手表有 Wi-Fi，纯蓝牙不适用 |
-| [WearBrigde](https://github.com/799953468/WearBrigde) | 非三星手机与 Galaxy Watch 的功能桥接 + 三星健康区域解锁 | 同属“Wear OS 与非原厂手机桥接”，但不做网络共享 |
-
-**结论**：目前没有找到「纯蓝牙承载 + 手表本地代理 + 手机端 socket 出网」的同类实现，本项目在这一点上是空白的；gnirehtet 是最接近的参考架构。
