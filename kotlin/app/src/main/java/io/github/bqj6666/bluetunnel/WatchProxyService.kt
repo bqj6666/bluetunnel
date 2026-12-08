@@ -203,10 +203,12 @@ class WatchProxyService : Service() {
         bout = null
         // 拷贝快照后再遍历，避免其他线程增删 stream 触发 ConcurrentModificationException
         val snapshot = runCatching { streams.values.toList() }.getOrDefault(emptyList())
-        snapshot.filterNotNull().forEach {
-            it.closed = true
-            it.opened.countDown()
-            it.queue.offer(ByteArray(0))
+        snapshot.forEach { st ->
+            runCatching {
+                st.closed = true
+                st.opened.countDown()
+                st.queue.offer(ByteArray(0))
+            }
         }
     }
 
