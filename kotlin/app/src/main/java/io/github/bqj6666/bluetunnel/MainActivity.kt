@@ -11,6 +11,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
 import io.github.bqj6666.bluetunnel.ui.TunnelState
 import io.github.bqj6666.bluetunnel.ui.phone.PhoneScreen
@@ -93,7 +94,17 @@ class MainActivity : ComponentActivity() {
         } else {
             if (dark) darkColorScheme() else lightColorScheme()
         }
-        MaterialExpressiveTheme(colorScheme = scheme) {
+        MaterialExpressiveTheme(
+            colorScheme = scheme,
+            motionScheme = androidx.compose.material3.MotionScheme.expressive(),
+            shapes = androidx.compose.material3.Shapes(
+                extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
+                small = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                medium = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                large = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+                extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(28.dp)
+            )
+        ) {
             if (isWatch) {
                 WearScreen(
                     onStart = { startServiceByRole(true) },
