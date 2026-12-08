@@ -337,23 +337,63 @@ private fun SettingsPage(
 private fun About() {
     Card(
         shape = CARD_SHAPE,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                "BlueTunnel",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onPrimaryContainer
+            )
+            Text(
+                "蓝牙隧道 · 把手机 VPN 借给手表",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+            )
+        }
+    }
+
+    SectionTitle("版本")
+    Card(
+        shape = CARD_SHAPE,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("BlueTunnel", style = MaterialTheme.typography.headlineSmall)
-            Text(
-                "版本 ${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）",
-                style = MaterialTheme.typography.bodyMedium
-            )
-            Text("包名 io.github.bqj6666.bluetunnel", style = MaterialTheme.typography.bodySmall)
-            Text(
-                "把手机 VPN 出口借给手表的蓝牙隧道，无需 Wi-Fi 与热点。",
-                style = MaterialTheme.typography.bodyMedium
-            )
-            Text("帧协议 OPEN / DATA / CLOSE / PING / PONG", style = MaterialTheme.typography.bodySmall)
-            Text("许可 MIT · github.com/bqj6666/bt-pipe", style = MaterialTheme.typography.bodySmall)
+        Column {
+            AboutRow("版本号", "${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）")
+            AboutRow("包名", "io.github.bqj6666.bluetunnel")
+            AboutRow("协议", "OPEN / DATA / CLOSE / PING / PONG")
         }
+    }
+
+    SectionTitle("开源")
+    Card(
+        shape = CARD_SHAPE,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column {
+            AboutRow("许可", "MIT")
+            AboutRow("仓库", "github.com/bqj6666/bluetunnel")
+        }
+    }
+}
+
+@Composable
+private fun AboutRow(label: String, value: String) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            value,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
