@@ -44,6 +44,7 @@ object TunnelState {
                 .putString("st_detail", next.detail)
                 .putInt("st_streams", next.activeStreams)
                 .putString("st_watch", next.watchName)
+                .putLong("st_ts", System.currentTimeMillis())
                 .apply()
         }
     }
@@ -55,6 +56,8 @@ object TunnelState {
         val phase = runCatching {
             Phase.valueOf(p.getString("st_phase", "IDLE") ?: "IDLE")
         }.getOrDefault(Phase.IDLE)
+        val ts = p.getLong("st_ts", 0L)
+        val fresh = System.currentTimeMillis() - ts < 15000L
         val alive = runCatching {
             val am = c.getSystemService(android.content.Context.ACTIVITY_SERVICE)
                 as android.app.ActivityManager
@@ -62,11 +65,13 @@ object TunnelState {
                 it.service.packageName == c.packageName
             }
         }.getOrDefault(false)
+        // 只有“服务在跑 + 快照是 15 秒内的新鲜数据”才沿用，避免显示假的已连接
+        val trusted = alive && fresh
         _state.value = _state.value.copy(
-            phase = if (alive) phase else Phase.IDLE,
-            detail = if (alive) p.getString("st_detail", "") ?: "" else "",
-            activeStreams = if (alive) p.getInt("st_streams", 0) else 0,
-            watchName = if (alive) p.getString("st_watch", "") ?: "" else ""
+            phase = if (trusted) phase else Phase.IDLE,
+            detail = if (trusted) p.getString("st_detail", "") ?: "" else "服务已启动，正在同步状态",
+            activeStreams = if (trusted) p.getInt("st_streams", 0) else 0,
+            watchName = if (trusted) p.getString("st_watch", "") ?: "" else ""
         )
     }
 
