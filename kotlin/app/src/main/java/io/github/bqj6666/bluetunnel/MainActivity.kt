@@ -21,6 +21,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        TunnelState.attach(this)
         enableEdgeToEdge()
 
         val isWatch = (resources.configuration.uiMode and

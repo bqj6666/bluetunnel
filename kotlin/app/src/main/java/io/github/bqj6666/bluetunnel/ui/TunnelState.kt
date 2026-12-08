@@ -27,8 +27,47 @@ object TunnelState {
     private val _state = MutableStateFlow(Snapshot())
     val state: StateFlow<Snapshot> = _state
 
+    @Volatile private var app: android.content.Context? = null
+
+    /** 进程启动时挂上下文，之后每次状态变化都落盘，供重开应用时秒显真实状态 */
+    fun attach(ctx: android.content.Context) {
+        app = ctx.applicationContext
+        runCatching { restore() }
+    }
+
     fun update(block: (Snapshot) -> Snapshot) {
-        _state.value = block(_state.value)
+        val next = block(_state.value)
+        _state.value = next
+        app?.let { c ->
+            c.getSharedPreferences("bluetunnel", 0).edit()
+                .putString("st_phase", next.phase.name)
+                .putString("st_detail", next.detail)
+                .putInt("st_streams", next.activeStreams)
+                .putString("st_watch", next.watchName)
+                .apply()
+        }
+    }
+
+    /** 从落盘快照恢复；服务没在跑就退回 IDLE，避免显示假的“已连接” */
+    fun restore() {
+        val c = app ?: return
+        val p = c.getSharedPreferences("bluetunnel", 0)
+        val phase = runCatching {
+            Phase.valueOf(p.getString("st_phase", "IDLE") ?: "IDLE")
+        }.getOrDefault(Phase.IDLE)
+        val alive = runCatching {
+            val am = c.getSystemService(android.content.Context.ACTIVITY_SERVICE)
+                as android.app.ActivityManager
+            am.getRunningServices(Int.MAX_VALUE).any {
+                it.service.packageName == c.packageName
+            }
+        }.getOrDefault(false)
+        _state.value = _state.value.copy(
+            phase = if (alive) phase else Phase.IDLE,
+            detail = if (alive) p.getString("st_detail", "") ?: "" else "",
+            activeStreams = if (alive) p.getInt("st_streams", 0) else 0,
+            watchName = if (alive) p.getString("st_watch", "") ?: "" else ""
+        )
     }
 
     fun phase(p: Phase, detail: String = "") = update { it.copy(phase = p, detail = detail) }
