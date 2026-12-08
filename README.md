@@ -81,9 +81,6 @@ CI 负责出包（`.github/workflows/build.yml`）：
 - Compose BOM 2026.12.00、`material3 1.6.0-alpha02`、`wear.compose 1.8.0-alpha05`
 - 产物：`kotlin/app/build/outputs/apk/release/*.apk`
 
-> 本机（Android 上的 PRoot 环境）跑不了 Gradle 9，所以本地只做代码修改与验证，
-> 构建统一交给 GitHub Actions。
-
 ## 仓库结构
 
 | 路径 | 说明 |
