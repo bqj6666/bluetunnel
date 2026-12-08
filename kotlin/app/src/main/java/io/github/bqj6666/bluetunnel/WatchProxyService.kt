@@ -65,11 +65,9 @@ class WatchProxyService : Service() {
         ensureProxySetting()
         runCatching {
             val pm = getSystemService(POWER_SERVICE) as android.os.PowerManager
-            if (getSharedPreferences("bluetunnel", MODE_PRIVATE).getBoolean("keep_alive", true)) {
-                wakeLock = pm.newWakeLock(
-                    android.os.PowerManager.PARTIAL_WAKE_LOCK, "BlueTunnel::bt"
-                ).apply { setReferenceCounted(false); acquire(12 * 60 * 60 * 1000L) }
-            }
+            wakeLock = pm.newWakeLock(
+                android.os.PowerManager.PARTIAL_WAKE_LOCK, "BlueTunnel::bt"
+            ).apply { setReferenceCounted(false); acquire(12 * 60 * 60 * 1000L) }
         }
         Thread { btLoop() }.start()
         // 轻量状态同步：把真实通道状态回写给 UI，避免界面停在“未连接”
@@ -393,22 +391,3 @@ override fun onBind(intent: Intent?): IBinder? = null
         super.onDestroy()
     }
 }
-
-    /** 供 UI 切换“后台保活”（只影响 WakeLock，前台服务始终保留） */
-    fun setKeepAlive(ctx: android.content.Context, on: Boolean) {
-        ctx.getSharedPreferences("bluetunnel", MODE_PRIVATE)
-            .edit().putBoolean("keep_alive", on).apply()
-        runCatching {
-            if (on) {
-                if (wakeLock?.isHeld != true) {
-                    val pm = ctx.getSystemService(POWER_SERVICE) as android.os.PowerManager
-                    wakeLock = pm.newWakeLock(
-                        android.os.PowerManager.PARTIAL_WAKE_LOCK, "BlueTunnel::bt"
-                    ).apply { setReferenceCounted(false); acquire(12 * 60 * 60 * 1000L) }
-                }
-            } else {
-                wakeLock?.release()
-                wakeLock = null
-            }
-        }
-    }
