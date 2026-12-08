@@ -96,7 +96,6 @@ class MainActivity : ComponentActivity() {
         }
         MaterialExpressiveTheme(
             colorScheme = scheme,
-            motionScheme = androidx.compose.material3.MotionScheme.expressive(),
             shapes = androidx.compose.material3.Shapes(
                 extraSmall = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
                 small = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
