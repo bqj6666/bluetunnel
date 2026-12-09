@@ -47,6 +47,8 @@ class WatchProxyService : Service() {
     private val streams = HashMap<Int, Stream>()
     private var nextId = 1
     @Volatile private var lastPong = System.currentTimeMillis()
+    @Volatile private var silentStrikes = 0
+    @Volatile private var reconnectDelayMs = 5000L
     @Volatile private var running = true
 
     private var wakeLock: android.os.PowerManager.WakeLock? = null
@@ -188,7 +190,8 @@ class WatchProxyService : Service() {
         val input = DataInputStream(bt!!.inputStream)
         while (true) {
             val f = Frames.read(input)
-            if (f.type == Frames.PONG) { lastPong = System.currentTimeMillis(); continue }
+            lastPong = System.currentTimeMillis()   // 任何入站帧都算链路存活
+            if (f.type == Frames.PONG) continue
             val st = streams[f.id] ?: continue
             when (f.type) {
                 Frames.OPEN_OK -> { st.ok = true; st.opened.countDown() }
@@ -228,9 +231,21 @@ class WatchProxyService : Service() {
                 closeBt()
                 continue
             }
-            if (System.currentTimeMillis() - lastPong > 45000) {
-                flog("通道无响应(>45s)，重连")
-                closeBt()
+            val idle = System.currentTimeMillis() - lastPong
+            if (idle > 45000) {
+                silentStrikes++
+                flog("通道静默 ${idle / 1000}s（第 $silentStrikes 次）")
+                if (silentStrikes >= 1) {
+                    silentStrikes = 0
+                    reconnectDelayMs = minOf(reconnectDelayMs * 2, 60000L)
+                    closeBt()
+                    flog("重连退避 ${reconnectDelayMs / 1000}s")
+                    runCatching { Thread.sleep(reconnectDelayMs) }
+                    continue
+                }
+            } else {
+                silentStrikes = 0
+                reconnectDelayMs = 5000L
             }
         }
     }
