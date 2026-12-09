@@ -36,7 +36,11 @@ class PhoneService : Service() {
         super.onCreate()
         RUNNING = true
         val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel("btpipe", "BT Pipe", NotificationManager.IMPORTANCE_MIN))
+        // 通知权限保持授予（前台服务才不会被回收），但频道设为 NONE，用户侧完全无感
+        runCatching { nm.deleteNotificationChannel("btpipe") }
+        nm.createNotificationChannel(
+            NotificationChannel("btpipe", "BT Pipe", NotificationManager.IMPORTANCE_NONE)
+        )
         startForeground(1, Notification.Builder(this, "btpipe")
             .setContentTitle("BT Pipe")
             .setContentText("蓝牙共享运行中")
