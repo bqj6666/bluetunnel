@@ -75,6 +75,7 @@ class WatchProxyService : Service() {
         }
         Thread { btLoop() }.start()
         // 轻量状态同步：把真实通道状态回写给 UI，避免界面停在“未连接”
+        if (KeepAlive.enabled(this)) Thread { KeepAlive.apply() }.start()
         Thread {
             while (running) {
                 runCatching {
