@@ -95,7 +95,7 @@ fun PhoneScreen(
                         "BlueTunnel",
                         style = MaterialTheme.typography.headlineMedium.copy(
                             fontSize = 28.sp,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.Normal,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                             letterSpacing = androidx.compose.ui.unit.TextUnit.Unspecified
                         )
                     )
@@ -445,7 +445,7 @@ private fun NavCell(
         contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
         else MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier
-            .height(40.dp)
+            .height(48.dp)
             .graphicsLayer { scaleX = scale; scaleY = scale }
     ) {
         Row(
