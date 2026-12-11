@@ -429,15 +429,19 @@ private fun NavCell(
     val pressed by interaction.collectIsPressedAsState()
     val scale by androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (pressed) 0.96f else 1f,
-        animationSpec = androidx.compose.animation.core.tween(120),
+        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 1400f),
         label = "press"
     )
     Surface(
         onClick = onClick,
         interactionSource = interaction,
         shape = RoundedCornerShape(20.dp),
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer
-        else androidx.compose.ui.graphics.Color.Transparent,
+        color = androidx.compose.animation.animateColorAsState(
+            targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer
+            else androidx.compose.ui.graphics.Color.Transparent,
+            animationSpec = androidx.compose.animation.core.spring(dampingRatio = 1f, stiffness = 3800f),
+            label = "navCellColor"
+        ).value,
         contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
         else MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier
