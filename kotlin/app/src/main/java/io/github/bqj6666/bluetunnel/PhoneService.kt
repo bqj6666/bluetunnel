@@ -48,6 +48,7 @@ class PhoneService : Service() {
             .build())
         flog("PhoneService 启动")
         Thread { acceptLoop() }.start()
+        watchNetwork()
         // 每 3 秒按真实会话状态回写 UI，避免重开应用后一直显示“未连接”
         Thread {
             while (running) {
@@ -65,7 +66,26 @@ class PhoneService : Service() {
     }
 
     @Volatile private var sessionActive = false
+    @Volatile private var currentBt: android.bluetooth.BluetoothSocket? = null
     @Volatile private var activeStreams = 0
+
+    private fun watchNetwork() {
+        runCatching {
+            val cm = getSystemService(android.net.ConnectivityManager::class.java) ?: return
+            cm.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: android.net.Network) {
+                    flog("默认网络切换（可能 VPN 重连），重置蓝牙会话")
+                    runCatching { currentBt?.close() }
+                    sessionActive = false
+                }
+                override fun onLost(network: android.net.Network) {
+                    flog("默认网络断开，重置蓝牙会话")
+                    runCatching { currentBt?.close() }
+                    sessionActive = false
+                }
+            })
+        }
+    }
 
     private fun acceptLoop() {
         val ad = BluetoothAdapter.getDefaultAdapter()
@@ -93,6 +113,7 @@ class PhoneService : Service() {
                         lastAccept = System.currentTimeMillis()
                         staleRounds = 0
                         flog("连接来自 ${s.remoteDevice.address}")
+                        currentBt = s
                         sessionActive = true
                         TunnelState.watch(s.remoteDevice.name ?: s.remoteDevice.address)
                         TunnelState.phase(TunnelState.Phase.CONNECTED, "手表已连接")
