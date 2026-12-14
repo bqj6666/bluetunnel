@@ -67,6 +67,7 @@ class PhoneService : Service() {
 
     @Volatile private var sessionActive = false
     @Volatile private var currentBt: android.bluetooth.BluetoothSocket? = null
+    @Volatile private var lastNetReset = 0L
     @Volatile private var activeStreams = 0
 
     private fun watchNetwork() {
@@ -74,11 +75,17 @@ class PhoneService : Service() {
             val cm = getSystemService(android.net.ConnectivityManager::class.java) ?: return
             cm.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: android.net.Network) {
+                    val now = System.currentTimeMillis()
+                    if (now - lastNetReset < 30000) return   // 30 秒内只重置一次，避免抖动导致的连接风暴
+                    lastNetReset = now
                     flog("默认网络切换（可能 VPN 重连），重置蓝牙会话")
                     runCatching { currentBt?.close() }
                     sessionActive = false
                 }
                 override fun onLost(network: android.net.Network) {
+                    val now = System.currentTimeMillis()
+                    if (now - lastNetReset < 30000) return
+                    lastNetReset = now
                     flog("默认网络断开，重置蓝牙会话")
                     runCatching { currentBt?.close() }
                     sessionActive = false
@@ -122,7 +129,7 @@ class PhoneService : Service() {
                 }
             } catch (t: Throwable) {
                 flog("监听异常: $t")
-                try { Thread.sleep(1000) } catch (_: InterruptedException) {}
+                try { Thread.sleep(3000) } catch (_: InterruptedException) {}
             }
         }
     }
