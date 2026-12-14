@@ -78,17 +78,13 @@ class PhoneService : Service() {
                     val now = System.currentTimeMillis()
                     if (now - lastNetReset < 30000) return   // 30 秒内只重置一次，避免抖动导致的连接风暴
                     lastNetReset = now
-                    flog("默认网络切换（可能 VPN 重连），重置蓝牙会话")
-                    runCatching { currentBt?.close() }
-                    sessionActive = false
+                    flog("默认网络切换（VPN 重连），保留会话，等待上层流自然失败")
                 }
                 override fun onLost(network: android.net.Network) {
                     val now = System.currentTimeMillis()
                     if (now - lastNetReset < 30000) return
                     lastNetReset = now
-                    flog("默认网络断开，重置蓝牙会话")
-                    runCatching { currentBt?.close() }
-                    sessionActive = false
+                    flog("默认网络断开（VPN 断开），保留会话")
                 }
             })
         }
