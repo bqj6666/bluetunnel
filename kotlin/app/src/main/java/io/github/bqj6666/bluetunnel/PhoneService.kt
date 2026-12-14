@@ -73,13 +73,25 @@ class PhoneService : Service() {
             try {
                 ad.listenUsingRfcommWithServiceRecord("BTPipe", SVC).use { ss: BluetoothServerSocket ->
                     flog("服务端监听中")
+                    var lastAccept = System.currentTimeMillis()
+                    var staleRounds = 0
                     while (running) {
                         val s = try {
-                            ss.accept(300000)
+                            ss.accept(60000)
+                        } catch (e: java.net.SocketTimeoutException) {
+                            // 空闲超过阈值且没有活跃会话 → 主动重建监听（替代“重启手机”）
+                            if (!sessionActive && System.currentTimeMillis() - lastAccept > 90000) {
+                                staleRounds++
+                                flog("监听空闲 ${(System.currentTimeMillis() - lastAccept) / 1000}s，重建通道（第 $staleRounds 次）")
+                                break
+                            }
+                            continue
                         } catch (e: java.io.IOException) {
-                            flog("accept 超时/异常: $e，重建监听")
+                            flog("accept 异常: $e，重建监听")
                             break
                         }
+                        lastAccept = System.currentTimeMillis()
+                        staleRounds = 0
                         flog("连接来自 ${s.remoteDevice.address}")
                         sessionActive = true
                         TunnelState.watch(s.remoteDevice.name ?: s.remoteDevice.address)
