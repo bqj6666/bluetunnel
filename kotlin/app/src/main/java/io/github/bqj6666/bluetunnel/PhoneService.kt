@@ -33,6 +33,7 @@ class PhoneService : Service() {
     @Volatile private var running = true
 
     override fun onCreate() {
+        io.github.bqj6666.bluetunnel.ui.TunnelState.attach(this)   // 服务启动也能恢复上次设备名
         super.onCreate()
         RUNNING = true
         val nm = getSystemService(NotificationManager::class.java)

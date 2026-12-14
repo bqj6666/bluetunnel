@@ -54,6 +54,7 @@ class WatchProxyService : Service() {
     private var wakeLock: android.os.PowerManager.WakeLock? = null
 
     override fun onCreate() {
+        io.github.bqj6666.bluetunnel.ui.TunnelState.attach(this)   // 服务启动也能恢复上次设备名
         super.onCreate()
         RUNNING = true
         val nm = getSystemService(NotificationManager::class.java)
