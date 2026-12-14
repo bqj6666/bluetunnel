@@ -69,6 +69,8 @@ class PhoneService : Service() {
     @Volatile private var sessionActive = false
     @Volatile private var currentBt: android.bluetooth.BluetoothSocket? = null
     @Volatile private var lastNetReset = 0L
+    private val liveSockets: MutableSet<java.net.Socket> =
+        java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap())
     @Volatile private var activeStreams = 0
 
     private fun watchNetwork() {
@@ -79,13 +81,19 @@ class PhoneService : Service() {
                     val now = System.currentTimeMillis()
                     if (now - lastNetReset < 30000) return   // 30 秒内只重置一次，避免抖动导致的连接风暴
                     lastNetReset = now
-                    flog("默认网络切换（VPN 重连），保留会话，等待上层流自然失败")
+                    val n = liveSockets.size
+                    liveSockets.forEach { runCatching { it.close() } }
+                    liveSockets.clear()
+                    flog("默认网络切换（VPN 重连），关闭旧网络上的 $n 条流，蓝牙会话保留")
                 }
                 override fun onLost(network: android.net.Network) {
                     val now = System.currentTimeMillis()
                     if (now - lastNetReset < 30000) return
                     lastNetReset = now
-                    flog("默认网络断开（VPN 断开），保留会话")
+                    val n2 = liveSockets.size
+                    liveSockets.forEach { runCatching { it.close() } }
+                    liveSockets.clear()
+                    flog("默认网络断开（VPN 断开），关闭 $n2 条流")
                 }
             })
         }
@@ -157,6 +165,7 @@ class PhoneService : Service() {
                             activeStreams = targets.size
                             TunnelState.streams(activeStreams)
                             sockets[f.id] = t
+                            liveSockets.add(t)
                             startWriter(t, q, f.id)
                             Frames.writeSmall(out, Frames.OPEN_OK, f.id, "OK")
                             flog("stream ${f.id} -> $hp")
@@ -175,7 +184,7 @@ class PhoneService : Service() {
                         targets.remove(f.id)
                         activeStreams = targets.size
                         TunnelState.streams(activeStreams)
-                        sockets.remove(f.id)?.let { runCatching { it.close() } }
+                        sockets.remove(f.id)?.let { runCatching { it.close() }; liveSockets.remove(it) }
                     }
                 }
             }
