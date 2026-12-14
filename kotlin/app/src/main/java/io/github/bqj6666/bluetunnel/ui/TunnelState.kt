@@ -71,7 +71,7 @@ object TunnelState {
             phase = if (trusted) phase else Phase.IDLE,
             detail = if (trusted) p.getString("st_detail", "") ?: "" else "服务已启动，正在同步状态",
             activeStreams = if (trusted) p.getInt("st_streams", 0) else 0,
-            watchName = if (trusted) p.getString("st_watch", "") ?: "" else ""
+            watchName = p.getString("st_watch", "") ?: ""   // 设备名不随时间失效，始终保留上次连接的设备
         )
     }
 
