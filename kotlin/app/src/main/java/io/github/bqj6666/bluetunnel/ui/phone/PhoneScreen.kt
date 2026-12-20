@@ -374,7 +374,7 @@ private fun About() {
         modifier = Modifier.fillMaxWidth()
     ) {
         Column {
-            AboutRow("许可", "MIT")
+            AboutRow("许可", "MITNC-1.0")
             AboutRow("仓库", "github.com/bqj6666/bluetunnel")
         }
     }

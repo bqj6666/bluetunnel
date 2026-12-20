@@ -5,7 +5,7 @@
 
 ![build](https://github.com/bqj6666/bluetunnel/actions/workflows/build.yml/badge.svg)
 ![minSdk](https://img.shields.io/badge/minSdk-30-3ddc84)
-![license](https://img.shields.io/badge/license-MIT-blue)
+![license](https://img.shields.io/badge/license-MITNC--blue)
 
 Borrow your phone's VPN for a Wear OS watch over a **pure Bluetooth tunnel**.
 No Wi-Fi, no hotspot: every request from the watch is multiplexed over one
@@ -90,4 +90,4 @@ CI produces the APK (`.github/workflows/build.yml`):
 
 ## License
 
-MIT
+MITNC-1.0

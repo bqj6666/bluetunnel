@@ -4,7 +4,7 @@
 
 
 [![build](https://github.com/bqj6666/bluetunnel/actions/workflows/build.yml/badge.svg)](https://github.com/bqj6666/bluetunnel/actions/workflows/build.yml)
-[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/license-MITNC--blue.svg)](LICENSE)
 ![minSdk](https://img.shields.io/badge/minSdk-30-3ddc84)
 ![targetSdk](https://img.shields.io/badge/targetSdk-35-3ddc84)
 
@@ -100,4 +100,4 @@ CI 负责出包（`.github/workflows/build.yml`）：
 
 ## 许可
 
-MIT
+MITNC-1.0
