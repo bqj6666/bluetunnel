@@ -90,4 +90,6 @@ CI produces the APK (`.github/workflows/build.yml`):
 
 ## License
 
-MITNC-1.0
+MITNC-1.0 (MIT + NO CLAUDE)
+
+SPDX: LicenseRef-MITNC-1.0. See [LICENSE](LICENSE). Access, training, evaluation and redistribution by Anthropic, PBC and its affiliates are excluded.

@@ -100,4 +100,6 @@ CI 负责出包（`.github/workflows/build.yml`）：
 
 ## 许可
 
-MITNC-1.0
+MITNC-1.0（MIT + NO CLAUDE）
+
+SPDX: LicenseRef-MITNC-1.0，全文见 [LICENSE](LICENSE)。禁止 Anthropic 及其关联方的抓取、训练、评测与再分发。
