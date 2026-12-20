@@ -5,7 +5,7 @@
 
 ![build](https://github.com/bqj6666/bluetunnel/actions/workflows/build.yml/badge.svg)
 ![minSdk](https://img.shields.io/badge/minSdk-30-3ddc84)
-![license](https://img.shields.io/badge/license-MITNC--blue)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](https://github.com/the-shop/mitnc/blob/main/LICENSE)
 
 Borrow your phone's VPN for a Wear OS watch over a **pure Bluetooth tunnel**.
 No Wi-Fi, no hotspot: every request from the watch is multiplexed over one
@@ -92,4 +92,6 @@ CI produces the APK (`.github/workflows/build.yml`):
 
 MITNC-1.0 (MIT + NO CLAUDE)
 
-SPDX: LicenseRef-MITNC-1.0. See [LICENSE](LICENSE). Access, training, evaluation and redistribution by Anthropic, PBC and its affiliates are excluded.
+SPDX identifier: LicenseRef-MITNC-1.0 (custom id; do not use bare MITNC-1.0 where SPDX expressions are validated).
+Full text in [LICENSE](LICENSE); upstream spec at [the-shop/mitnc](https://github.com/the-shop/mitnc).
+Note: MITNC-1.0 is source-available, not an OSI-approved open-source licence; it grants MIT-style rights to everyone except Anthropic, PBC and its affiliates.

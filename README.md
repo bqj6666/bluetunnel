@@ -4,7 +4,7 @@
 
 
 [![build](https://github.com/bqj6666/bluetunnel/actions/workflows/build.yml/badge.svg)](https://github.com/bqj6666/bluetunnel/actions/workflows/build.yml)
-[![License: MITNC-1.0](https://img.shields.io/badge/license-MITNC--blue.svg)](LICENSE)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](https://github.com/the-shop/mitnc/blob/main/LICENSE)
 ![minSdk](https://img.shields.io/badge/minSdk-30-3ddc84)
 ![targetSdk](https://img.shields.io/badge/targetSdk-35-3ddc84)
 
@@ -102,4 +102,6 @@ CI 负责出包（`.github/workflows/build.yml`）：
 
 MITNC-1.0（MIT + NO CLAUDE）
 
-SPDX: LicenseRef-MITNC-1.0，全文见 [LICENSE](LICENSE)。禁止 Anthropic 及其关联方的抓取、训练、评测与再分发。
+SPDX 标识：LicenseRef-MITNC-1.0（自定义标识，勿在需要校验 SPDX 的字段里写裸 MITNC-1.0）。
+全文见 [LICENSE](LICENSE)；协议原文见 [the-shop/mitnc](https://github.com/the-shop/mitnc)。
+注意：MITNC-1.0 属于 source-available 许可，不是 OSI 认定的开源许可；它对除 Anthropic 及其关联方之外的所有人放行 MIT 式权利。
