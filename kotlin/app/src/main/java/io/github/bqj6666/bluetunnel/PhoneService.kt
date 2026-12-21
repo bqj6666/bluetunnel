@@ -88,14 +88,22 @@ class PhoneService : Service() {
         failTimes.clear()
         flog("60s 内 OPEN 失败 2 次，am kill Wear 伴侣以重建网络")
         Thread {
-            // shell(2000) 对 persistent 进程的 am kill 可能无效：改用 force-stop + 拉起（用户实测有效）
-            val cmd = "am force-stop com.google.android.apps.wear.companion; " +
-                "sleep 1; monkey -p com.google.android.apps.wear.companion -c android.intent.category.LAUNCHER 1"
-            val ok = ShizukuBridge.shell(cmd)
-            if (!ok) runCatching {
-                Runtime.getRuntime().exec(arrayOf("su", "-c", cmd)).waitFor()
+            // 有 root：am kill（进程被杀后系统按需拉回，不弹界面）
+            // 无 root：只能用 shell 的 force-stop 加拉起
+            val root = runCatching {
+                Runtime.getRuntime().exec(arrayOf("su", "-c", "id")).waitFor() == 0
+            }.getOrDefault(false)
+            if (root) {
+                runCatching {
+                    Runtime.getRuntime().exec(arrayOf("su", "-c", "am kill com.google.android.apps.wear.companion")).waitFor()
+                }
+                flog("伴侣已 am kill（root）")
+            } else {
+                val cmd = "am force-stop com.google.android.apps.wear.companion; " +
+                    "sleep 1; monkey -p com.google.android.apps.wear.companion -c android.intent.category.LAUNCHER 1"
+                val ok = ShizukuBridge.shell(cmd)
+                flog("伴侣已 force-stop 并拉起（shizuku=$ok）")
             }
-            flog("伴侣已重启（shizuku=$ok）")
         }.start()
     }
 
