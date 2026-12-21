@@ -73,6 +73,29 @@ class PhoneService : Service() {
         java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap())
     @Volatile private var activeStreams = 0
 
+    private val failTimes = java.util.ArrayDeque<Long>()
+    @Volatile private var lastCompanionKill = 0L
+
+    /** 连续 OPEN 失败 → 温和重启 Wear 伴侣（am kill，系统会自动拉回），冷却 10 分钟 */
+    @Synchronized
+    private fun noteOpenFailure() {
+        val now = System.currentTimeMillis()
+        failTimes.addLast(now)
+        while (failTimes.isNotEmpty() && now - failTimes.first() > 60000L) failTimes.removeFirst()
+        if (failTimes.size < 2) return
+        if (now - lastCompanionKill < 10 * 60 * 1000L) return
+        lastCompanionKill = now
+        failTimes.clear()
+        flog("60s 内 OPEN 失败 2 次，am kill Wear 伴侣以重建网络")
+        Thread {
+            val ok = ShizukuBridge.shell("am kill com.google.android.apps.wear.companion")
+            if (!ok) runCatching {
+                Runtime.getRuntime().exec(arrayOf("su", "-c", "am kill com.google.android.apps.wear.companion")).waitFor()
+            }
+            flog("伴侣 kill 已执行（shizuku=$ok）")
+        }.start()
+    }
+
     private fun watchNetwork() {
         runCatching {
             val cm = getSystemService(android.net.ConnectivityManager::class.java) ?: return
@@ -171,6 +194,7 @@ class PhoneService : Service() {
                             flog("stream ${f.id} -> $hp")
                             pump(f.id, t, out, wlock)
                         } catch (e: Exception) {
+                            noteOpenFailure()
                             Frames.writeSmall(out, Frames.OPEN_FAIL, f.id, e.toString())
                             flog("stream ${f.id} 失败 $e")
                             runCatching { t.close() }
