@@ -13,17 +13,21 @@ object Frames {
     const val OPEN_FAIL = 5
     const val PING = 6
     const val PONG = 7
+    const val MAX_FRAME_LEN = 1 shl 20
 
     class Frame(val type: Int, val id: Int, val payload: ByteArray)
 
-    @Synchronized
     @Throws(IOException::class)
     fun write(out: DataOutputStream, type: Int, id: Int, data: ByteArray?, len: Int) {
-        out.writeByte(type)
-        out.writeShort(id)
-        out.writeInt(len)
-        if (len > 0 && data != null) out.write(data, 0, len)
-        out.flush()
+        val safeLen = if (data == null || len <= 0) 0 else len
+        if (safeLen > MAX_FRAME_LEN) throw IOException("frame too large: $safeLen")
+        synchronized(out) {
+            out.writeByte(type)
+            out.writeShort(id)
+            out.writeInt(safeLen)
+            if (safeLen > 0 && data != null) out.write(data, 0, safeLen)
+            out.flush()
+        }
     }
 
     @Throws(IOException::class)
@@ -37,7 +41,7 @@ object Frames {
         val type = input.readUnsignedByte()
         val id = input.readUnsignedShort()
         val len = input.readInt()
-        if (len < 0 || len > 1 shl 20) throw IOException("bad len $len")
+        if (len < 0 || len > MAX_FRAME_LEN) throw IOException("bad len $len")
         val buf = ByteArray(len)
         input.readFully(buf)
         return Frame(type, id, buf)

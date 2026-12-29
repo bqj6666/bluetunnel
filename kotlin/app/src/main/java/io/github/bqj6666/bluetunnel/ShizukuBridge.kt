@@ -1,9 +1,12 @@
 package io.github.bqj6666.bluetunnel
 
+import android.content.pm.PackageManager
 import android.util.Log
 import rikka.shizuku.Shizuku
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 
-/** Shizuku 桥：申请权限、以 shell 身份执行命令（读取输出） */
+/** Shizuku 桥：申请权限、以 shell 身份执行命令（带超时与退出码检查） */
 object ShizukuBridge {
 
     private const val TAG = "BTPipe"
@@ -12,7 +15,7 @@ object ShizukuBridge {
     fun available(): Boolean = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
 
     fun granted(): Boolean = runCatching {
-        Shizuku.checkSelfPermission() == android.content.pm.PackageManager.PERMISSION_GRANTED
+        Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
     }.getOrDefault(false)
 
     fun request() {
@@ -31,22 +34,50 @@ object ShizukuBridge {
         return m.invoke(null, arrayOf("sh", "-c", cmd), null, null) as Process
     }
 
-    /** 执行并丢弃输出 */
-    fun shell(cmd: String): Boolean {
+    /** 执行并丢弃输出；返回退出码是否为 0 */
+    fun shell(cmd: String, timeoutMs: Long = 8000): Boolean {
         if (!granted()) return false
-        return runCatching { newProcess(cmd).waitFor(); true }
-            .getOrElse { Log.i(TAG, "Shizuku 执行失败: $it"); false }
+        return runCatching {
+            val p = newProcess(cmd)
+            val finished = p.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
+            if (!finished) {
+                p.destroyForcibly()
+                Log.i(TAG, "Shizuku 命令超时: $cmd")
+                false
+            } else {
+                p.exitValue() == 0
+            }
+        }.getOrElse {
+            Log.i(TAG, "Shizuku 执行失败: $it")
+            false
+        }
     }
 
-    /** 执行并读取 stdout（失败返回 null） */
+    /** 执行并读取 stdout（带超时，失败或超时返回 null） */
     fun exec(cmd: String, timeoutMs: Long = 4000): String? {
         if (!granted()) return null
         return runCatching {
             val p = newProcess(cmd)
-            val out = p.inputStream.bufferedReader().readText()
-            p.waitFor()
-            out
-        }.getOrElse { Log.i(TAG, "Shizuku 读取失败: $it"); null }
+            val outputRef = AtomicReference("")
+            val reader = Thread({
+                runCatching { outputRef.set(p.inputStream.bufferedReader().readText()) }
+            }, "shizuku-read").apply {
+                isDaemon = true
+                start()
+            }
+            val finished = p.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
+            if (!finished) {
+                p.destroyForcibly()
+                reader.join(200)
+                Log.i(TAG, "Shizuku 读取超时: $cmd")
+                return@runCatching null
+            }
+            reader.join(500)
+            outputRef.get()
+        }.getOrElse {
+            Log.i(TAG, "Shizuku 读取失败: $it")
+            null
+        }
     }
 
     fun startWatchService() = shell("am start-foreground-service -n io.github.bqj6666.bluetunnel/.WatchProxyService")

@@ -24,7 +24,8 @@ object KeepAlive {
 
     fun setEnabled(ctx: Context, on: Boolean) {
         ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY, on).apply()
-        if (on) Thread { apply() }.start()
+        io.github.bqj6666.bluetunnel.ui.TunnelState.keepAlive(on)
+        if (on) Thread({ apply() }, "keepalive-apply").apply { isDaemon = true }.start()
     }
 
     /** 三项豁免一次重放；返回是否全部执行成功 */

@@ -13,8 +13,8 @@ android {
         applicationId = "io.github.bqj6666.bluetunnel"
         minSdk = 30
         targetSdk = 35
-        versionCode = 40
-        versionName = "3.0"
+        versionCode = 41
+        versionName = "3.1.0-beta.1"
     }
 
     signingConfigs {

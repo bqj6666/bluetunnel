@@ -1,23 +1,37 @@
 package io.github.bqj6666.bluetunnel
 
+import android.Manifest
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothServerSocket
 import android.bluetooth.BluetoothSocket
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.os.Build
 import android.os.IBinder
+import io.github.bqj6666.bluetunnel.ui.TunnelState
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
-import java.io.InputStream
-import java.io.OutputStream
+import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
-import io.github.bqj6666.bluetunnel.ui.TunnelState
+import java.net.SocketTimeoutException
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** 手机侧：蓝牙服务端 + 多路复用转发 */
 class PhoneService : Service() {
@@ -30,51 +44,77 @@ class PhoneService : Service() {
         @Volatile var RUNNING = false
     }
 
+    private class OutboundStream(val id: Int) {
+        val queue = LinkedBlockingQueue<ByteArray>(256)
+        val closed = AtomicBoolean(false)
+        @Volatile var socket: Socket? = null
+    }
+
     @Volatile private var running = true
+    @Volatile private var sessionActive = false
+    @Volatile private var currentBt: BluetoothSocket? = null
+    @Volatile private var serverSocket: BluetoothServerSocket? = null
+    @Volatile private var activeStreams = 0
+
+    @Volatile private var lastNetReset = 0L
+    @Volatile private var lastNetwork: Network? = null
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private val liveSockets: MutableSet<Socket> = ConcurrentHashMap.newKeySet()
+
+    private val openExecutor = Executors.newCachedThreadPool { r ->
+        Thread(r, "bt-open").apply { isDaemon = true }
+    }
+    private var tickerThread: Thread? = null
+
+    private val failTimes = ArrayDeque<Long>()
+    @Volatile private var lastCompanionKill = 0L
 
     override fun onCreate() {
-        io.github.bqj6666.bluetunnel.ui.TunnelState.attach(this)   // 服务启动也能恢复上次设备名
+        TunnelState.attach(this)
         super.onCreate()
         RUNNING = true
+        TunnelState.serviceRunning(true)
+
         val nm = getSystemService(NotificationManager::class.java)
-        // 通知权限保持授予（前台服务才不会被回收），但频道设为 NONE，用户侧完全无感
         runCatching { nm.deleteNotificationChannel("btpipe") }
         nm.createNotificationChannel(
             NotificationChannel("btpipe", "BT Pipe", NotificationManager.IMPORTANCE_NONE)
         )
-        startForeground(1, Notification.Builder(this, "btpipe")
-            .setContentTitle("BT Pipe")
-            .setContentText("蓝牙共享运行中")
-            .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
-            .build())
+        startForeground(
+            1,
+            Notification.Builder(this, "btpipe")
+                .setContentTitle("BT Pipe")
+                .setContentText("蓝牙共享运行中")
+                .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
+                .build()
+        )
         flog("PhoneService 启动")
-        Thread { acceptLoop() }.start()
+        Thread({ acceptLoop() }, "bt-accept").apply { isDaemon = true }.start()
         watchNetwork()
-        // 每 3 秒按真实会话状态回写 UI，避免重开应用后一直显示“未连接”
-        Thread {
+        tickerThread = Thread({
             while (running) {
                 runCatching {
+                    val phase = TunnelState.state.value.phase
                     if (sessionActive) {
-                        TunnelState.phase(TunnelState.Phase.CONNECTED, "手表已连接")
-                    } else if (TunnelState.state.value.phase == TunnelState.Phase.CONNECTED) {
+                        if (phase != TunnelState.Phase.CONNECTED) {
+                            TunnelState.phase(TunnelState.Phase.CONNECTED, "手表已连接")
+                        }
+                    } else if (phase == TunnelState.Phase.CONNECTED) {
                         TunnelState.phase(TunnelState.Phase.IDLE, "等待手表连接")
                     }
                     TunnelState.streams(activeStreams)
                 }
-                try { Thread.sleep(3000) } catch (_: InterruptedException) {}
+                try {
+                    Thread.sleep(3000)
+                } catch (_: InterruptedException) {
+                    if (!running) break
+                }
             }
-        }.also { it.isDaemon = true; it.name = "stateTicker" }.start()
+        }, "stateTicker").also {
+            it.isDaemon = true
+            it.start()
+        }
     }
-
-    @Volatile private var sessionActive = false
-    @Volatile private var currentBt: android.bluetooth.BluetoothSocket? = null
-    @Volatile private var lastNetReset = 0L
-    private val liveSockets: MutableSet<java.net.Socket> =
-        java.util.Collections.newSetFromMap(java.util.concurrent.ConcurrentHashMap())
-    @Volatile private var activeStreams = 0
-
-    private val failTimes = java.util.ArrayDeque<Long>()
-    @Volatile private var lastCompanionKill = 0L
 
     /** 连续 OPEN 失败 → 温和重启 Wear 伴侣（am kill，系统会自动拉回），冷却 10 分钟 */
     @Synchronized
@@ -87,15 +127,18 @@ class PhoneService : Service() {
         lastCompanionKill = now
         failTimes.clear()
         flog("60s 内 OPEN 失败 2 次，am kill Wear 伴侣以重建网络")
-        Thread {
-            // 有 root：am kill（进程被杀后系统按需拉回，不弹界面）
-            // 无 root：只能用 shell 的 force-stop 加拉起
+        Thread({
             val root = runCatching {
-                Runtime.getRuntime().exec(arrayOf("su", "-c", "id")).waitFor() == 0
+                val p = Runtime.getRuntime().exec(arrayOf("su", "-c", "id"))
+                val done = p.waitFor(5, TimeUnit.SECONDS)
+                if (!done) { p.destroyForcibly(); false } else p.exitValue() == 0
             }.getOrDefault(false)
             if (root) {
                 runCatching {
-                    Runtime.getRuntime().exec(arrayOf("su", "-c", "am kill com.google.android.apps.wear.companion")).waitFor()
+                    val p = Runtime.getRuntime().exec(
+                        arrayOf("su", "-c", "am kill com.google.android.apps.wear.companion")
+                    )
+                    if (!p.waitFor(5, TimeUnit.SECONDS)) p.destroyForcibly()
                 }
                 flog("伴侣已 am kill（root）")
             } else {
@@ -104,194 +147,339 @@ class PhoneService : Service() {
                 val ok = ShizukuBridge.shell(cmd)
                 flog("伴侣已 force-stop 并拉起（shizuku=$ok）")
             }
-        }.start()
+        }, "companion-heal").apply { isDaemon = true }.start()
+    }
+
+    private fun closeLiveSockets(reason: String) {
+        val now = System.currentTimeMillis()
+        if (liveSockets.isEmpty()) {
+            flog("$reason（无活跃出站流）")
+            return
+        }
+        if (now - lastNetReset < 10000L) return
+        lastNetReset = now
+        val snapshot = liveSockets.toList()
+        liveSockets.clear()
+        snapshot.forEach { runCatching { it.close() } }
+        flog("$reason，关闭旧网络上的 ${snapshot.size} 条流，蓝牙会话保留")
     }
 
     private fun watchNetwork() {
         runCatching {
-            val cm = getSystemService(android.net.ConnectivityManager::class.java) ?: return
-            cm.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
-                override fun onAvailable(network: android.net.Network) {
-                    val now = System.currentTimeMillis()
-                    if (now - lastNetReset < 30000) return   // 30 秒内只重置一次，避免抖动导致的连接风暴
-                    lastNetReset = now
-                    val n = liveSockets.size
-                    liveSockets.forEach { runCatching { it.close() } }
-                    liveSockets.clear()
-                    flog("默认网络切换（VPN 重连），关闭旧网络上的 $n 条流，蓝牙会话保留")
+            val cm = getSystemService(ConnectivityManager::class.java) ?: return
+            val cb = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    val prev = lastNetwork
+                    lastNetwork = network
+                    if (prev == null || prev == network) return
+                    closeLiveSockets("默认网络切换（VPN 重连）")
                 }
-                override fun onLost(network: android.net.Network) {
-                    val now = System.currentTimeMillis()
-                    if (now - lastNetReset < 30000) return
-                    lastNetReset = now
-                    val n2 = liveSockets.size
-                    liveSockets.forEach { runCatching { it.close() } }
-                    liveSockets.clear()
-                    flog("默认网络断开（VPN 断开），关闭 $n2 条流")
+
+                override fun onLost(network: Network) {
+                    if (lastNetwork == network) {
+                        lastNetwork = null
+                    }
+                    closeLiveSockets("默认网络断开（VPN 断开）")
                 }
-            })
+            }
+            networkCallback = cb
+            cm.registerDefaultNetworkCallback(cb)
         }
     }
 
+    private fun hasBluetoothPermission(): Boolean {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED
+    }
+
     private fun acceptLoop() {
-        val ad = BluetoothAdapter.getDefaultAdapter()
+        val bm = getSystemService(BluetoothManager::class.java)
         while (running) {
+            if (!hasBluetoothPermission()) {
+                TunnelState.phase(TunnelState.Phase.ERROR, "缺少蓝牙连接权限，请在设置中授权")
+                flog("缺少 BLUETOOTH_CONNECT 权限，等待授权")
+                try { Thread.sleep(3000) } catch (_: InterruptedException) {}
+                continue
+            }
+            val ad: BluetoothAdapter? = bm?.adapter ?: @Suppress("DEPRECATION") BluetoothAdapter.getDefaultAdapter()
+            if (ad == null || !ad.isEnabled) {
+                TunnelState.phase(TunnelState.Phase.ERROR, "蓝牙未开启")
+                flog("蓝牙未开启，3s 后重试")
+                try { Thread.sleep(3000) } catch (_: InterruptedException) {}
+                continue
+            }
+            if (!sessionActive && TunnelState.state.value.phase == TunnelState.Phase.ERROR) {
+                TunnelState.phase(TunnelState.Phase.IDLE, "等待手表连接")
+            }
             try {
-                ad.listenUsingRfcommWithServiceRecord("BTPipe", SVC).use { ss: BluetoothServerSocket ->
+                val ss = ad.listenUsingRfcommWithServiceRecord("BTPipe", SVC)
+                serverSocket = ss
+                ss.use {
                     flog("服务端监听中")
                     var lastAccept = System.currentTimeMillis()
                     var staleRounds = 0
                     while (running) {
                         val s = try {
                             ss.accept(60000)
-                        } catch (e: java.net.SocketTimeoutException) {
-                            // 空闲超过阈值且没有活跃会话 → 主动重建监听（替代“重启手机”）
+                        } catch (_: SocketTimeoutException) {
                             if (!sessionActive && System.currentTimeMillis() - lastAccept > 90000) {
                                 staleRounds++
                                 flog("监听空闲 ${(System.currentTimeMillis() - lastAccept) / 1000}s，重建通道（第 $staleRounds 次）")
                                 break
                             }
                             continue
-                        } catch (e: java.io.IOException) {
-                            flog("accept 异常: $e，重建监听")
+                        } catch (e: IOException) {
+                            if (running) flog("accept 异常: $e，重建监听")
+                            break
+                        }
+                        if (!running) {
+                            runCatching { s.close() }
                             break
                         }
                         lastAccept = System.currentTimeMillis()
                         staleRounds = 0
-                        flog("连接来自 ${s.remoteDevice.address}")
+                        val addr = runCatching { s.remoteDevice.address }.getOrDefault("unknown")
+                        val name = runCatching { s.remoteDevice.name }.getOrNull()
+                        flog("连接来自 $addr")
+
+                        // 新会话接管前主动断开旧会话，防止僵尸连接残留或状态互相覆盖
+                        val old = currentBt
                         currentBt = s
+                        if (old != null && old !== s) {
+                            runCatching { old.close() }
+                        }
                         sessionActive = true
-                        TunnelState.watch(s.remoteDevice.name ?: s.remoteDevice.address)
+                        TunnelState.watch(name?.takeIf { it.isNotBlank() } ?: addr)
                         TunnelState.phase(TunnelState.Phase.CONNECTED, "手表已连接")
-                        Thread { session(s) }.start()
+                        Thread({ session(s) }, "bt-session").apply { isDaemon = true }.start()
                     }
                 }
-            } catch (t: Throwable) {
-                flog("监听异常: $t")
+            } catch (se: SecurityException) {
+                TunnelState.phase(TunnelState.Phase.ERROR, "蓝牙权限被拒绝")
+                flog("监听权限异常: $se")
                 try { Thread.sleep(3000) } catch (_: InterruptedException) {}
+            } catch (t: Throwable) {
+                if (running) flog("监听异常: $t")
+                try { Thread.sleep(3000) } catch (_: InterruptedException) {}
+            } finally {
+                serverSocket = null
             }
         }
     }
 
+    private fun parseHostPort(payload: String): Pair<String, Int>? {
+        val trimmed = payload.trim()
+        val idx = trimmed.lastIndexOf(':')
+        if (idx <= 0 || idx >= trimmed.length - 1) return null
+        val host = trimmed.substring(0, idx).removePrefix("[").removeSuffix("]")
+        val port = trimmed.substring(idx + 1).toIntOrNull() ?: return null
+        if (host.isBlank() || port !in 1..65535) return null
+        return host to port
+    }
+
     private fun session(bt: BluetoothSocket) {
-        // 会话期间状态由下面各处更新，退出时统一复位
-        val targets = HashMap<Int, LinkedBlockingQueue<ByteArray>>()
-        val sockets = HashMap<Int, Socket>()
+        val streams = ConcurrentHashMap<Int, OutboundStream>()
         val wlock = Any()
+        val sessionAlive = AtomicBoolean(true)
+
+        fun updateStreamCount() {
+            if (currentBt === bt) {
+                activeStreams = streams.size
+                TunnelState.streams(activeStreams)
+            }
+        }
+
+        fun closeStream(out: DataOutputStream?, id: Int, sendClose: Boolean) {
+            val st = streams.remove(id) ?: return
+            st.closed.set(true)
+            st.socket?.let { sock ->
+                liveSockets.remove(sock)
+                runCatching { sock.close() }
+            }
+            if (!st.queue.offer(ByteArray(0))) {
+                st.queue.clear()
+                st.queue.offer(ByteArray(0))
+            }
+            updateStreamCount()
+            if (sendClose && out != null && sessionAlive.get()) {
+                runCatching {
+                    synchronized(wlock) { Frames.write(out, Frames.CLOSE, id, null, 0) }
+                }
+            }
+        }
+
+        var outRef: DataOutputStream? = null
         try {
-            val input = DataInputStream(bt.inputStream)
-            val out = DataOutputStream(bt.outputStream)
-            while (true) {
+            val input = DataInputStream(BufferedInputStream(bt.inputStream, 16384))
+            val out = DataOutputStream(BufferedOutputStream(bt.outputStream, 16384))
+            outRef = out
+            while (running && sessionAlive.get()) {
                 val f = Frames.read(input)
-                flog("frame type=${f.type} id=${f.id} len=${f.payload.size}")
+                if (f.type != Frames.DATA && f.type != Frames.PING) {
+                    flog("frame type=${f.type} id=${f.id} len=${f.payload.size}")
+                }
                 when (f.type) {
-                    Frames.PING -> synchronized(wlock) { Frames.writeSmall(out, Frames.PONG, 0, "PONG") }
+                    Frames.PING -> synchronized(wlock) {
+                        Frames.writeSmall(out, Frames.PONG, 0, "PONG")
+                    }
                     Frames.OPEN -> {
                         val hp = String(f.payload, Charsets.UTF_8)
-                        val idx = hp.lastIndexOf(':')
-                        val host = hp.substring(0, idx)
-                        val port = hp.substring(idx + 1).toInt()
-                        val t = Socket()
-                        try {
-                            t.connect(InetSocketAddress(host, port), 9000)
-                            val q = LinkedBlockingQueue<ByteArray>(256)
-                            targets[f.id] = q
-                            activeStreams = targets.size
-                            TunnelState.streams(activeStreams)
-                            sockets[f.id] = t
-                            liveSockets.add(t)
-                            startWriter(t, q, f.id)
-                            Frames.writeSmall(out, Frames.OPEN_OK, f.id, "OK")
-                            flog("stream ${f.id} -> $hp")
-                            pump(f.id, t, out, wlock)
-                        } catch (e: Exception) {
-                            noteOpenFailure()
-                            Frames.writeSmall(out, Frames.OPEN_FAIL, f.id, e.toString())
-                            flog("stream ${f.id} 失败 $e")
-                            runCatching { t.close() }
+                        val parsed = parseHostPort(hp)
+                        if (parsed == null) {
+                            flog("stream ${f.id} 非法地址: $hp")
+                            synchronized(wlock) {
+                                Frames.writeSmall(out, Frames.OPEN_FAIL, f.id, "invalid host:port")
+                            }
+                            continue
+                        }
+                        val (host, port) = parsed
+                        // 先登记流，再异步建链，避免单个慢目标阻塞整条 RFCOMM 读循环
+                        val st = OutboundStream(f.id)
+                        streams[f.id] = st
+                        updateStreamCount()
+                        openExecutor.execute {
+                            val t = Socket()
+                            try {
+                                t.connect(InetSocketAddress(host, port), 9000)
+                                if (!sessionAlive.get() || st.closed.get()) {
+                                    runCatching { t.close() }
+                                    return@execute
+                                }
+                                st.socket = t
+                                liveSockets.add(t)
+                                startWriter(t, st, out) { closeStream(out, f.id, sendClose = true) }
+                                synchronized(wlock) {
+                                    Frames.writeSmall(out, Frames.OPEN_OK, f.id, "OK")
+                                }
+                                flog("stream ${f.id} -> $host:$port")
+                                pump(f.id, t, out, wlock) { closeStream(out, f.id, sendClose = true) }
+                            } catch (e: Exception) {
+                                noteOpenFailure()
+                                flog("stream ${f.id} 失败 $e")
+                                runCatching { t.close() }
+                                closeStream(out, f.id, sendClose = false)
+                                if (sessionAlive.get()) {
+                                    runCatching {
+                                        synchronized(wlock) {
+                                            Frames.writeSmall(out, Frames.OPEN_FAIL, f.id, e.toString())
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                     Frames.DATA -> {
                         TunnelState.addRx(f.payload.size)
-                        targets[f.id]?.let { q -> runCatching { q.offer(f.payload, 5, java.util.concurrent.TimeUnit.SECONDS) } }
+                        streams[f.id]?.let { st ->
+                            if (!st.closed.get()) {
+                                runCatching {
+                                    st.queue.offer(f.payload, 5, TimeUnit.SECONDS)
+                                }
+                            }
+                        }
                     }
                     Frames.CLOSE -> {
-                        targets.remove(f.id)
-                        activeStreams = targets.size
-                        TunnelState.streams(activeStreams)
-                        sockets.remove(f.id)?.let { runCatching { it.close() }; liveSockets.remove(it) }
+                        closeStream(out, f.id, sendClose = false)
                     }
                 }
             }
         } catch (e: Exception) {
-            flog("会话结束: $e")
-            sessionActive = false
-            activeStreams = 0
-            TunnelState.streams(0)
-            TunnelState.phase(TunnelState.Phase.IDLE, "等待手表连接")
+            if (running && currentBt === bt) flog("会话结束: $e")
         } finally {
-            sockets.values.forEach { runCatching { it.close() } }
+            sessionAlive.set(false)
+            val ids = streams.keys.toList()
+            ids.forEach { closeStream(outRef, it, sendClose = false) }
             runCatching { bt.close() }
+            if (currentBt === bt) {
+                currentBt = null
+                sessionActive = false
+                activeStreams = 0
+                TunnelState.streams(0)
+                TunnelState.phase(
+                    TunnelState.Phase.IDLE,
+                    if (running) "等待手表连接" else "已停止"
+                )
+            }
         }
     }
 
-    private fun startWriter(t: Socket, q: LinkedBlockingQueue<ByteArray>, id: Int) {
-        Thread {
+    private fun startWriter(
+        t: Socket,
+        st: OutboundStream,
+        out: DataOutputStream,
+        onDone: () -> Unit
+    ) {
+        Thread({
             try {
                 val os = t.getOutputStream()
-                while (true) {
-                    val d = q.take()
+                while (!st.closed.get()) {
+                    val d = st.queue.take()
                     if (d.isEmpty()) break
-                    os.write(d); os.flush()
+                    os.write(d)
+                    os.flush()
                 }
             } catch (_: Exception) {
             } finally {
-                runCatching { t.close() }
+                onDone()
             }
-        }.start()
+        }, "bt-tx-${st.id}").apply { isDaemon = true }.start()
     }
 
-    private fun pump(id: Int, t: Socket, out: DataOutputStream, wlock: Any) {
-        Thread {
+    private fun pump(
+        id: Int,
+        t: Socket,
+        out: DataOutputStream,
+        wlock: Any,
+        onDone: () -> Unit
+    ) {
+        Thread({
             val buf = ByteArray(4096)
             try {
                 val ins = t.getInputStream()
-                while (true) {
+                while (running) {
                     val n = ins.read(buf)
                     if (n <= 0) break
+                    TunnelState.addTx(n)
                     synchronized(wlock) { Frames.write(out, Frames.DATA, id, buf, n) }
                 }
             } catch (_: Exception) {
             } finally {
-                runCatching { synchronized(wlock) { Frames.write(out, Frames.CLOSE, id, null, 0) } }
+                onDone()
             }
-        }.start()
+        }, "bt-rx-$id").apply { isDaemon = true }.start()
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == WatchProxyService.ACTION_HEAL) {
+            flog("收到自愈请求：重建监听并断开旧会话")
+            TunnelState.phase(TunnelState.Phase.CONNECTING, "正在重建通道")
+            Thread({
+                runCatching { currentBt?.close() }
+                runCatching { serverSocket?.close() }
+            }, "phone-heal").apply { isDaemon = true }.start()
+        }
+        return START_STICKY
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-
     /** 从最近任务划掉后，用非唤醒 AlarmManager 拉回服务（对齐 FxxkMoondrop 的兜底策略） */
-    override fun onTaskRemoved(rootIntent: android.content.Intent?) {
+    override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
         runCatching {
-            val am = getSystemService(ALARM_SERVICE) as android.app.AlarmManager
-            val intent = android.content.Intent(this, this.javaClass)
-            val pi = android.app.PendingIntent.getService(
-                this, 0x6274, intent,
-                android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+            val am = getSystemService(ALARM_SERVICE) as AlarmManager
+            val intent = Intent(this, this.javaClass)
+            val pi = PendingIntent.getService(
+                this,
+                0x6274,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            // Doze 下 RTC 闹钟会被推迟，改用 allowWhileIdle
-            if (android.os.Build.VERSION.SDK_INT >= 23) {
-                am.setAndAllowWhileIdle(
-                    android.app.AlarmManager.RTC,
-                    System.currentTimeMillis() + 3000, pi
-                )
-            } else {
-                am.set(android.app.AlarmManager.RTC, System.currentTimeMillis() + 3000, pi)
-            }
+            am.setAndAllowWhileIdle(
+                AlarmManager.RTC,
+                System.currentTimeMillis() + 3000,
+                pi
+            )
             flog("任务被移除，已安排 3 秒后拉回服务")
         }
     }
@@ -299,6 +487,20 @@ class PhoneService : Service() {
     override fun onDestroy() {
         running = false
         RUNNING = false
+        networkCallback?.let { cb ->
+            runCatching {
+                getSystemService(ConnectivityManager::class.java)?.unregisterNetworkCallback(cb)
+            }
+        }
+        networkCallback = null
+        tickerThread?.interrupt()
+        runCatching { currentBt?.close() }
+        runCatching { serverSocket?.close() }
+        closeLiveSockets("服务停止")
+        openExecutor.shutdownNow()
+        TunnelState.serviceRunning(false)
+        TunnelState.streams(0)
+        TunnelState.phase(TunnelState.Phase.IDLE, "已停止")
         super.onDestroy()
     }
 }

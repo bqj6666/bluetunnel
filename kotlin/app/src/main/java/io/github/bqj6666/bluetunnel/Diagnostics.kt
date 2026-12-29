@@ -13,15 +13,16 @@ object Diagnostics {
     }
 
     private fun proxyCheck(isWatch: Boolean): Check {
-        val out = ShizukuBridge.exec("settings get global http_proxy")?.trim().orEmpty()
+        val raw = ShizukuBridge.exec("settings get global http_proxy")?.trim().orEmpty()
+        val unset = raw.isBlank() || raw == "null" || raw == ":0"
         return if (isWatch) {
             Check(
                 "系统代理",
-                out == "127.0.0.1:7890",
-                if (out.isBlank()) "未设置" else out
+                raw == "127.0.0.1:7890",
+                if (unset) "未设置" else raw
             )
         } else {
-            Check("手机代理", true, if (out.isBlank()) "未设置（正常）" else out)
+            Check("手机代理", true, if (unset) "未设置（正常）" else raw)
         }
     }
 
@@ -38,8 +39,9 @@ object Diagnostics {
     }
 
     private fun captiveCheck(): Check {
-        val out = ShizukuBridge.exec("settings get global captive_portal_http_url")?.trim().orEmpty()
-        val ok = out.contains("generate_204")
-        return Check("门户检测", ok, if (out.isBlank()) "默认" else out)
+        val raw = ShizukuBridge.exec("settings get global captive_portal_http_url")?.trim().orEmpty()
+        val unset = raw.isBlank() || raw == "null"
+        val ok = raw.contains("generate_204")
+        return Check("门户检测", ok, if (unset) "默认" else raw)
     }
 }
