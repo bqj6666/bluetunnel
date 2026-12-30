@@ -3,6 +3,8 @@ package io.github.bqj6666.bluetunnel
 import android.content.Context
 import android.os.SystemClock
 import io.github.bqj6666.bluetunnel.ui.TunnelState
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -16,9 +18,17 @@ object CompanionHealer {
     private const val PREFS = "bluetunnel"
     private const val KEY_AUTO_HEAL = "auto_heal_companion"
     private const val COOLDOWN_MS = 10 * 60 * 1000L
+    private const val SU_NEG_CACHE_MS = 60 * 1000L
+    private const val SU_POS_CACHE_MS = 5 * 60 * 1000L
+    private const val MAX_ERR_BYTES = 4096
+
+    private val PID_LINE_RE = Regex("^\\s*(\\d+)\\s+com\\.google\\.android\\.apps\\.wear\\.companion(?::.*)?\\s*$")
+    private val PID_NUM_RE = Regex("\\d+")
 
     private val restarting = AtomicBoolean(false)
     @Volatile private var lastHealElapsed: Long = 0L
+    @Volatile private var suProbeResult: Boolean? = null
+    @Volatile private var suProbeElapsed: Long = 0L
 
     enum class Mode { SHIZUKU_ROOT, ROOT_SU, SHIZUKU_SHELL, NONE }
 
@@ -32,43 +42,96 @@ object CompanionHealer {
         TunnelState.autoHealCompanion(on)
     }
 
-    private fun execSu(cmd: String, timeoutMs: Long): Pair<Boolean, String?> {
-        return runCatching {
-            val p = Runtime.getRuntime().exec(arrayOf("su", "-c", cmd))
+    private fun modeLabel(mode: Mode): String = when (mode) {
+        Mode.SHIZUKU_ROOT -> "Shizuku(Root)"
+        Mode.ROOT_SU -> "Root"
+        Mode.SHIZUKU_SHELL -> "Shizuku"
+        Mode.NONE -> "无权限"
+    }
+
+    private fun execSuResult(cmd: String, timeoutMs: Long): ShizukuBridge.ExecResult {
+        val start = SystemClock.elapsedRealtime()
+        var p: Process? = null
+        var stdoutStream: InputStream? = null
+        var stderrStream: InputStream? = null
+        return try {
+            p = Runtime.getRuntime().exec(arrayOf("su", "-c", cmd))
+            runCatching { p.outputStream.close() }
+            stdoutStream = p.inputStream
+            stderrStream = p.errorStream
             val outRef = AtomicReference("")
             val outReader = Thread({
-                runCatching { outRef.set(p.inputStream.bufferedReader().readText()) }
+                runCatching { outRef.set(stdoutStream.bufferedReader().readText()) }
             }, "su-out").apply {
                 isDaemon = true
                 start()
             }
-            val errDrainer = Thread({
+            val errRef = AtomicReference("")
+            val errReader = Thread({
                 runCatching {
+                    val out = ByteArrayOutputStream()
                     val buf = ByteArray(1024)
-                    while (p.errorStream.read(buf) >= 0) {
-                        // 排空 stderr 避免阻塞
+                    while (true) {
+                        val n = stderrStream.read(buf)
+                        if (n < 0) break
+                        val remain = MAX_ERR_BYTES - out.size()
+                        if (remain > 0) out.write(buf, 0, minOf(n, remain))
                     }
+                    errRef.set(out.toString(Charsets.UTF_8.name()))
                 }
             }, "su-err").apply {
                 isDaemon = true
                 start()
             }
             val finished = p.waitFor(timeoutMs, TimeUnit.MILLISECONDS)
+            val elapsed = (SystemClock.elapsedRealtime() - start).coerceAtLeast(1L)
             if (!finished) {
-                p.destroyForcibly()
+                runCatching { p.destroyForcibly() }
                 outReader.join(200)
-                errDrainer.join(200)
-                return@runCatching false to null
+                errReader.join(200)
+                ShizukuBridge.ExecResult(
+                    ok = false,
+                    stdout = outRef.get(),
+                    stderr = errRef.get(),
+                    timedOut = true,
+                    elapsedMs = elapsed
+                )
+            } else {
+                outReader.join(1000)
+                errReader.join(300)
+                val code = runCatching { p.exitValue() }.getOrDefault(-1)
+                ShizukuBridge.ExecResult(
+                    ok = code == 0,
+                    exitCode = code,
+                    stdout = outRef.get(),
+                    stderr = errRef.get(),
+                    elapsedMs = elapsed
+                )
             }
-            outReader.join(500)
-            errDrainer.join(200)
-            (p.exitValue() == 0) to outRef.get()
-        }.getOrDefault(false to null)
+        } catch (t: Throwable) {
+            val elapsed = (SystemClock.elapsedRealtime() - start).coerceAtLeast(1L)
+            val msg = t.message?.trim().orEmpty()
+            val desc = if (msg.isNotBlank()) "${t.javaClass.simpleName}: ${msg.take(80)}" else t.javaClass.simpleName
+            ShizukuBridge.ExecResult(ok = false, error = desc, elapsedMs = elapsed)
+        } finally {
+            runCatching { stdoutStream?.close() }
+            runCatching { stderrStream?.close() }
+            runCatching { p?.destroy() }
+        }
     }
 
     private fun hasSuRoot(): Boolean {
-        val (ok, out) = execSu("id", 3000L)
-        return ok && out?.contains("uid=0") == true
+        val now = SystemClock.elapsedRealtime()
+        val cached = suProbeResult
+        if (cached != null) {
+            val ttl = if (cached) SU_POS_CACHE_MS else SU_NEG_CACHE_MS
+            if (now - suProbeElapsed < ttl) return cached
+        }
+        val res = execSuResult("id", 1500L)
+        val ok = res.ok && res.stdout.contains("uid=0")
+        suProbeResult = ok
+        suProbeElapsed = SystemClock.elapsedRealtime()
+        return ok
     }
 
     fun detectMode(): Mode = when {
@@ -83,14 +146,11 @@ object CompanionHealer {
         return mode == Mode.SHIZUKU_ROOT || mode == Mode.ROOT_SU
     }
 
-    private fun execWithMode(mode: Mode, cmd: String, timeoutMs: Long = 8000L): Pair<Boolean, String?> {
+    private fun execResultWithMode(mode: Mode, cmd: String, timeoutMs: Long = 8000L): ShizukuBridge.ExecResult {
         return when (mode) {
-            Mode.SHIZUKU_ROOT, Mode.SHIZUKU_SHELL -> {
-                val out = ShizukuBridge.exec(cmd, timeoutMs)
-                (out != null) to out
-            }
-            Mode.ROOT_SU -> execSu(cmd, timeoutMs)
-            Mode.NONE -> false to null
+            Mode.SHIZUKU_ROOT, Mode.SHIZUKU_SHELL -> ShizukuBridge.execResult(cmd, timeoutMs)
+            Mode.ROOT_SU -> execSuResult(cmd, timeoutMs)
+            Mode.NONE -> ShizukuBridge.ExecResult(ok = false, error = "无权限")
         }
     }
 
@@ -103,33 +163,90 @@ object CompanionHealer {
             .orEmpty()
     }
 
-    fun inspect(): Diagnostics.Check {
+    private fun extractPidsFromPidof(output: String): List<String> =
+        PID_NUM_RE.findAll(output).map { it.value }.distinct().toList()
+
+    private fun extractPidsFromPs(output: String): List<String> =
+        output.lineSequence()
+            .mapNotNull { PID_LINE_RE.find(it)?.groupValues?.getOrNull(1) }
+            .distinct()
+            .toList()
+
+    private fun serviceActiveInDump(output: String): Boolean {
+        if (!output.contains("WearProxyService")) return false
+        return output.contains("SERVICE ") ||
+            output.contains("ServiceRecord{") ||
+            output.contains("app=ProcessRecord{")
+    }
+
+    fun inspect(ctx: Context? = null): Diagnostics.Check {
         val mode = detectMode()
         if (mode == Mode.NONE) {
             return Diagnostics.Check("Wear 伴侣服务", false, "需要 Root 或 Shizuku 权限以检测/重启")
         }
-        val cmd = """
-            PIDS=${'$'}(pidof $PKG 2>/dev/null)
-            if [ -z "${'$'}PIDS" ]; then
-              PIDS=${'$'}(ps -A -o PID,NAME 2>/dev/null | grep -E '[[:space:]]com\.google\.android\.apps\.wear\.companion(:|${'$'})' | awk '{print ${'$'}1}' | tr '\n' ' ')
-            fi
-            SVC=${'$'}(dumpsys activity services $PKG 2>/dev/null | grep -E 'ServiceRecord\{.*WearProxyService' | head -n 2)
-            echo "PIDS=${'$'}PIDS"
-            echo "SVC=${'$'}SVC"
-        """.trimIndent()
-        val (_, out) = execWithMode(mode, cmd, timeoutMs = 5000L)
-        if (out == null) {
-            return Diagnostics.Check("Wear 伴侣服务", false, "读取服务状态超时")
+        val label = modeLabel(mode)
+
+        // 步骤 1：先用极轻量的 pidof 探测进程，区分“Shizuku 通道本身异常”与“dumpsys 超时”
+        val pidofRes = execResultWithMode(mode, "pidof $PKG 2>/dev/null", timeoutMs = 3000L)
+        if (pidofRes.timedOut || pidofRes.error.isNotBlank()) {
+            val detail = "$label 读取失败：${pidofRes.failureSummary()}"
+            if (ctx != null) FileLog.log(ctx, "伴侣体检失败(pidof/$label): ${pidofRes.failureSummary()}")
+            return Diagnostics.Check("Wear 伴侣服务", false, detail)
         }
-        val pids = parseValue(out, "PIDS").replace(Regex("\\s+"), " ").trim()
-        val svc = parseValue(out, "SVC")
-        return when {
-            pids.isNotBlank() && svc.contains("WearProxyService") ->
-                Diagnostics.Check("Wear 伴侣服务", true, "WearProxyService 运行中（PID $pids）")
-            pids.isNotBlank() ->
-                Diagnostics.Check("Wear 伴侣服务", false, "伴侣存活（PID $pids），但 WearProxyService 未运行")
-            else ->
-                Diagnostics.Check("Wear 伴侣服务", false, "Wear 伴侣进程未运行")
+
+        var pids = extractPidsFromPidof(pidofRes.stdout)
+        if (pids.isEmpty()) {
+            val psRes = execResultWithMode(
+                mode,
+                "ps -A -o PID,NAME 2>/dev/null | grep -E 'com\\.google\\.android\\.apps\\.wear\\.companion(:|$)'",
+                timeoutMs = 3000L
+            )
+            if (psRes.timedOut || psRes.error.isNotBlank()) {
+                val detail = "$label 读取进程列表失败：${psRes.failureSummary()}"
+                if (ctx != null) FileLog.log(ctx, "伴侣体检失败(ps/$label): ${psRes.failureSummary()}")
+                return Diagnostics.Check("Wear 伴侣服务", false, detail)
+            }
+            pids = extractPidsFromPs(psRes.stdout)
+        }
+
+        val pidText = pids.joinToString(" ")
+        if (pids.isEmpty()) {
+            return Diagnostics.Check("Wear 伴侣服务", false, "Wear 伴侣进程未运行（$label）")
+        }
+
+        // 步骤 2：定向查询单个服务并限制 dumpsys 自身超时，避免全包 dump 卡死
+        val svcRes = execResultWithMode(
+            mode,
+            "dumpsys -t 6 activity service $SERVICE",
+            timeoutMs = 8000L
+        )
+        if (svcRes.timedOut || svcRes.error.isNotBlank()) {
+            val detail = "伴侣存活（PID $pidText），查询 WearProxyService 失败：${svcRes.failureSummary()}"
+            if (ctx != null) FileLog.log(ctx, "伴侣体检失败(service/$label): ${svcRes.failureSummary()}")
+            return Diagnostics.Check("Wear 伴侣服务", false, detail)
+        }
+        if (serviceActiveInDump(svcRes.stdout)) {
+            return Diagnostics.Check("Wear 伴侣服务", true, "WearProxyService 运行中（PID $pidText · $label）")
+        }
+        if (svcRes.stdout.contains("(nothing)")) {
+            return Diagnostics.Check("Wear 伴侣服务", false, "伴侣存活（PID $pidText），但 WearProxyService 未运行")
+        }
+
+        // 兜底：部分系统需要按包名查询 services
+        val fallbackRes = execResultWithMode(
+            mode,
+            "dumpsys -t 6 activity services $PKG",
+            timeoutMs = 8000L
+        )
+        if (fallbackRes.timedOut || fallbackRes.error.isNotBlank()) {
+            val detail = "伴侣存活（PID $pidText），查询 WearProxyService 失败：${fallbackRes.failureSummary()}"
+            if (ctx != null) FileLog.log(ctx, "伴侣体检失败(services/$label): ${fallbackRes.failureSummary()}")
+            return Diagnostics.Check("Wear 伴侣服务", false, detail)
+        }
+        return if (serviceActiveInDump(fallbackRes.stdout)) {
+            Diagnostics.Check("Wear 伴侣服务", true, "WearProxyService 运行中（PID $pidText · $label）")
+        } else {
+            Diagnostics.Check("Wear 伴侣服务", false, "伴侣存活（PID $pidText），但 WearProxyService 未运行")
         }
     }
 
@@ -160,7 +277,7 @@ object CompanionHealer {
                 """
                     PKG=$PKG
                     SVC=$SERVICE
-                    OLD=${'$'}(ps -A -o PID,NAME 2>/dev/null | grep -E "[[:space:]]${'$'}PKG(:|${'$'})" | awk '{print ${'$'}1}' | tr '\n' ' ' | sed 's/ *${'$'}//')
+                    OLD=${'$'}(ps -A -o PID,NAME 2>/dev/null | grep -E "[[:space:]]${'$'}PKG(:|${'$'})" | tr -s ' ' | sed 's/^ //' | cut -d' ' -f1 | tr '\n' ' ')
                     [ -z "${'$'}OLD" ] && OLD=${'$'}(pidof "${'$'}PKG" 2>/dev/null)
                     if [ -n "${'$'}OLD" ]; then
                       kill -9 ${'$'}OLD 2>/dev/null
@@ -197,29 +314,24 @@ object CompanionHealer {
                 """.trimIndent()
             }
 
-            val (_, out) = execWithMode(mode, cmd, timeoutMs = 12000L)
+            val res = execResultWithMode(mode, cmd, timeoutMs = 12000L)
             lastHealElapsed = SystemClock.elapsedRealtime()
-            val modeLabel = when (mode) {
-                Mode.SHIZUKU_ROOT -> "Shizuku(Root)"
-                Mode.ROOT_SU -> "Root"
-                Mode.SHIZUKU_SHELL -> "Shizuku"
-                Mode.NONE -> "无权限"
-            }
+            val label = modeLabel(mode)
 
-            if (out == null) {
-                val msg = "通过 $modeLabel 重启 Wear 伴侣超时"
+            if (res.timedOut || res.error.isNotBlank()) {
+                val msg = "通过 $label 重启 Wear 伴侣失败：${res.failureSummary()}"
                 TunnelState.companionStatus(msg)
                 FileLog.log(ctx, "伴侣自愈($reason): $msg")
                 return RestartResult(false, msg)
             }
 
-            val oldPid = parseValue(out, "OLD").replace(Regex("\\s+"), " ").trim()
-            val newPid = parseValue(out, "NEW").replace(Regex("\\s+"), " ").trim()
+            val oldPid = parseValue(res.stdout, "OLD").replace(Regex("\\s+"), " ").trim()
+            val newPid = parseValue(res.stdout, "NEW").replace(Regex("\\s+"), " ").trim()
             val ok = newPid.isNotBlank()
             val detail = when {
-                ok && oldPid.isNotBlank() -> "已通过 $modeLabel 重启 Wear 伴侣（PID $oldPid → $newPid）"
-                ok -> "已通过 $modeLabel 启动 Wear 伴侣（PID $newPid）"
-                else -> "已尝试通过 $modeLabel 重启 Wear 伴侣，但未检测到新进程"
+                ok && oldPid.isNotBlank() -> "已通过 $label 重启 Wear 伴侣（PID $oldPid → $newPid）"
+                ok -> "已通过 $label 启动 Wear 伴侣（PID $newPid）"
+                else -> "已尝试通过 $label 重启 Wear 伴侣，但未检测到新进程"
             }
             TunnelState.companionStatus(detail)
             FileLog.log(ctx, "伴侣自愈($reason): $detail")

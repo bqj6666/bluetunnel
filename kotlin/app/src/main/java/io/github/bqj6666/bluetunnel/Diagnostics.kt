@@ -27,7 +27,7 @@ object Diagnostics {
             add(batteryOptCheck(ctx))
         } else {
             add(bluetoothCheck(ctx, isWatch = false))
-            add(CompanionHealer.inspect())
+            add(CompanionHealer.inspect(ctx))
             add(phoneNetworkCheck(ctx))
             add(outboundProbeCheck())
             add(batteryOptCheck(ctx))
