@@ -16,6 +16,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import io.github.bqj6666.bluetunnel.ui.TunnelState
 import java.io.BufferedInputStream
@@ -46,6 +47,9 @@ class WatchProxyService : Service() {
         private const val PREFS = "bluetunnel"
         private const val KEY_LAST_PHONE = "last_phone_addr"
         private const val OPEN_TIMEOUT_SEC = 15L
+        private const val HANDSHAKE_TIMEOUT_SEC = 5L
+        private const val HEARTBEAT_INTERVAL_MS = 15_000L
+        private const val HEARTBEAT_IDLE_TIMEOUT_MS = 45_000L
         @Volatile var RUNNING = false
     }
 
@@ -60,12 +64,13 @@ class WatchProxyService : Service() {
     @Volatile private var connectingSocket: BluetoothSocket? = null
     @Volatile private var bout: DataOutputStream? = null
     @Volatile private var handshakeOk = false
+    @Volatile private var handshakeLatch: CountDownLatch? = null
     @Volatile private var proxyServer: ServerSocket? = null
     private val wlock = Any()
     private val streams = ConcurrentHashMap<Int, Stream>()
     private val idLock = Any()
     private var nextId = 1
-    @Volatile private var lastPong = System.currentTimeMillis()
+    @Volatile private var lastPongElapsed = SystemClock.elapsedRealtime()
     @Volatile private var running = true
 
     private var btThread: Thread? = null
@@ -99,7 +104,7 @@ class WatchProxyService : Service() {
             wakeLock = pm.newWakeLock(
                 PowerManager.PARTIAL_WAKE_LOCK, "BlueTunnel::bt"
             ).apply { setReferenceCounted(false); acquire(12 * 60 * 60 * 1000L) }
-        }
+        }.onFailure { flog("获取 WakeLock 失败: $it") }
         btThread = Thread({ btLoop() }, "bt-loop").also {
             it.isDaemon = true
             it.start()
@@ -172,32 +177,7 @@ class WatchProxyService : Service() {
                     continue
                 }
                 TunnelState.phase(TunnelState.Phase.CONNECTING, "正在连接手机")
-                val (socket, device) = connectOnce()
-                val t0 = System.currentTimeMillis()
-                lastPong = t0
-                val reader = Thread({
-                    runCatching { readLoop(socket) }
-                        .onFailure { if (running) flog("readLoop: $it") }
-                }, "bt-read").apply { isDaemon = true }
-                reader.start()
-                if (!waitPong(t0)) {
-                    closeBt()
-                    reader.join(2000)
-                    throw IOException("握手超时，丢弃旧通道")
-                }
-                handshakeOk = true
-                val addr = runCatching { device.address }.getOrDefault("")
-                val name = runCatching { device.name }.getOrNull()
-                if (addr.isNotBlank()) {
-                    runCatching {
-                        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                            .putString(KEY_LAST_PHONE, addr)
-                            .apply()
-                    }
-                }
-                TunnelState.watch(name?.takeIf { it.isNotBlank() } ?: addr)
-                TunnelState.phase(TunnelState.Phase.CONNECTED, "蓝牙通道已建立")
-                TunnelState.handshake(System.currentTimeMillis() - t0)
+                val (reader, _) = connectAndHandshake()
                 backoff = 1
                 reader.join()
                 if (running) TunnelState.phase(TunnelState.Phase.ERROR, "通道断开")
@@ -221,24 +201,6 @@ class WatchProxyService : Service() {
                 continue
             }
             backoff = minOf(backoff * 2, 30)
-        }
-    }
-
-    /** 建链后 PING/PONG 验证通道是否真活，避免复用僵尸连接 */
-    private fun waitPong(t0: Long): Boolean {
-        val out = bout ?: return false
-        return try {
-            synchronized(wlock) { Frames.writeSmall(out, Frames.PING, 0, "PING") }
-            val deadline = t0 + 6000
-            while (running && System.currentTimeMillis() < deadline) {
-                if (lastPong > t0) return true
-                Thread.sleep(100)
-            }
-            if (running) flog("握手超时")
-            false
-        } catch (e: Exception) {
-            if (running) flog("握手异常: $e")
-            false
         }
     }
 
@@ -271,16 +233,11 @@ class WatchProxyService : Service() {
         }
     }
 
-    private fun bindConnected(s: BluetoothSocket, d: BluetoothDevice, via: String): Pair<BluetoothSocket, BluetoothDevice> {
-        bt = s
-        bout = DataOutputStream(BufferedOutputStream(s.outputStream, 16384))
-        handshakeOk = false
-        val addr = runCatching { d.address }.getOrDefault("unknown")
-        flog("蓝牙通道已建立($via) -> $addr")
-        return s to d
-    }
-
-    private fun connectOnce(): Pair<BluetoothSocket, BluetoothDevice> {
+    /**
+     * 对每台已配对设备优先尝试 SDP UUID（避免手机重启后 RFCOMM 通道 1 被 WearProxyService 抢占），
+     * 只有连接或 PING/PONG 握手失败才回退到通道 1 反射，并逐候选校验握手。
+     */
+    private fun connectAndHandshake(): Pair<Thread, BluetoothDevice> {
         val bm = getSystemService(BluetoothManager::class.java)
         val ad: BluetoothAdapter? = bm?.adapter ?: @Suppress("DEPRECATION") BluetoothAdapter.getDefaultAdapter()
         if (ad == null || !ad.isEnabled) {
@@ -292,31 +249,106 @@ class WatchProxyService : Service() {
         val lastAddr = runCatching {
             getSharedPreferences(PREFS, MODE_PRIVATE).getString(KEY_LAST_PHONE, null)
         }.getOrNull()
-        // 上次成功握手的手机优先尝试，避免被耳机/音箱等已配对设备抢占或拖慢
         val ordered = bonded.sortedByDescending { runCatching { it.address == lastAddr }.getOrDefault(false) }
 
-        var last: Exception? = null
+        var lastError: Exception? = null
         for (d in ordered) {
-            if (!running) throw IOException("服务已停止")
-            val isPreferred = !lastAddr.isNullOrBlank() && runCatching { d.address == lastAddr }.getOrDefault(false)
-            if (isPreferred) {
-                // 对已知手机保留原兼容顺序：先通道 1，再 SDP
-                try { return bindConnected(tryConnectReflect(d), d, "反射") } catch (e: Exception) { last = e }
-                try { return bindConnected(tryConnectSdp(d), d, "SDP") } catch (e: Exception) { last = e }
-            } else {
-                // 对其他设备先走 SDP UUID，避免误连耳机/音箱的 RFCOMM 通道 1
-                try { return bindConnected(tryConnectSdp(d), d, "SDP") } catch (e: Exception) { last = e }
-                try { return bindConnected(tryConnectReflect(d), d, "反射") } catch (e: Exception) { last = e }
+            val addr = runCatching { d.address }.getOrDefault("unknown")
+            val candidates = listOf<Pair<String, () -> BluetoothSocket>>(
+                "SDP" to { tryConnectSdp(d) },
+                "反射" to { tryConnectReflect(d) }
+            )
+            for ((via, connector) in candidates) {
+                if (!running) throw IOException("服务已停止")
+                val socket = try {
+                    connector()
+                } catch (e: Exception) {
+                    lastError = e
+                    continue
+                }
+                val out = try {
+                    DataOutputStream(BufferedOutputStream(socket.outputStream, 16384))
+                } catch (e: Exception) {
+                    runCatching { socket.close() }
+                    lastError = e
+                    continue
+                }
+                val t0 = SystemClock.elapsedRealtime()
+                val latch = CountDownLatch(1)
+                handshakeOk = false
+                handshakeLatch = latch
+                bt = socket
+                bout = out
+                lastPongElapsed = t0
+                flog("蓝牙通道已连接($via) -> $addr，等待握手")
+
+                val reader = Thread({
+                    runCatching { readLoop(socket) }
+                        .onFailure { if (running) flog("readLoop($via): $it") }
+                }, "bt-read").apply { isDaemon = true }
+                reader.start()
+
+                val pingSent = try {
+                    synchronized(wlock) { Frames.writeSmall(out, Frames.PING, 0, "PING") }
+                    true
+                } catch (e: Exception) {
+                    lastError = e
+                    flog("握手发送失败($via -> $addr): $e")
+                    false
+                }
+
+                val ok = pingSent && try {
+                    latch.await(HANDSHAKE_TIMEOUT_SEC, TimeUnit.SECONDS)
+                } catch (ie: InterruptedException) {
+                    handshakeLatch = null
+                    runCatching { socket.close() }
+                    reader.join(1000)
+                    if (bt === socket) {
+                        bt = null
+                        bout = null
+                    }
+                    throw ie
+                }
+
+                handshakeLatch = null
+                if (ok && running && bt === socket) {
+                    handshakeOk = true
+                    val elapsed = (SystemClock.elapsedRealtime() - t0).coerceAtLeast(1L)
+                    val name = runCatching { d.name }.getOrNull()
+                    if (addr.isNotBlank() && addr != "unknown") {
+                        runCatching {
+                            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                                .putString(KEY_LAST_PHONE, addr)
+                                .apply()
+                        }
+                    }
+                    TunnelState.watch(name?.takeIf { it.isNotBlank() } ?: addr)
+                    TunnelState.phase(TunnelState.Phase.CONNECTED, "蓝牙通道已建立")
+                    TunnelState.handshake(elapsed)
+                    flog("蓝牙握手成功($via) -> $addr (${elapsed}ms)")
+                    return reader to d
+                }
+
+                flog("握手超时($via -> $addr)，尝试下一种方式")
+                handshakeOk = false
+                runCatching { socket.close() }
+                reader.join(1500)
+                if (bt === socket) {
+                    bt = null
+                    bout = null
+                }
+                lastError = IOException("握手超时($via -> $addr)")
             }
         }
-        throw last ?: IOException("无法连接已配对设备")
+        throw lastError ?: IOException("无法连接已配对设备")
     }
 
     private fun readLoop(socket: BluetoothSocket) {
         val input = DataInputStream(BufferedInputStream(socket.inputStream, 16384))
         while (running && bt === socket) {
             val f = Frames.read(input)
-            lastPong = System.currentTimeMillis()
+            lastPongElapsed = SystemClock.elapsedRealtime()
+            handshakeLatch?.countDown()
             if (f.type == Frames.PONG) continue
             val st = streams[f.id] ?: continue
             when (f.type) {
@@ -356,6 +388,8 @@ class WatchProxyService : Service() {
 
     private fun closeBt() {
         handshakeOk = false
+        handshakeLatch?.countDown()
+        handshakeLatch = null
         val c = connectingSocket
         connectingSocket = null
         runCatching { c?.close() }
@@ -379,7 +413,7 @@ class WatchProxyService : Service() {
     private fun heartbeatLoop() {
         while (running) {
             try {
-                Thread.sleep(15000)
+                Thread.sleep(HEARTBEAT_INTERVAL_MS)
             } catch (_: InterruptedException) {
                 if (!running) break
                 continue
@@ -393,8 +427,8 @@ class WatchProxyService : Service() {
                 closeBt()
                 continue
             }
-            val idle = System.currentTimeMillis() - lastPong
-            if (idle > 45000) {
+            val idle = SystemClock.elapsedRealtime() - lastPongElapsed
+            if (idle > HEARTBEAT_IDLE_TIMEOUT_MS) {
                 flog("通道静默 ${idle / 1000}s，主动断开触发重连")
                 closeBt()
             }
@@ -597,7 +631,7 @@ class WatchProxyService : Service() {
         return START_STICKY
     }
 
-    /** 从最近任务划掉后，用非唤醒 AlarmManager 拉回服务（对齐 FxxkMoondrop 的兜底策略） */
+    /** 从最近任务划掉后，用非唤醒 AlarmManager 拉回服务 */
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
         runCatching {

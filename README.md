@@ -8,8 +8,8 @@
 ![minSdk](https://img.shields.io/badge/minSdk-30-3ddc84)
 ![targetSdk](https://img.shields.io/badge/targetSdk-35-3ddc84)
 
-把手机的 VPN 出口借给 Wear OS 手表用的**纯蓝牙隧道**。手表不需要 Wi-Fi、不需要热点，
-所有流量通过一条常驻 RFCOMM 通道多路复用到手机，由手机以自己的全局 VPN 出网。
+把手机网络借给 Wear OS 手表用的**纯蓝牙隧道**。手表不需要 Wi-Fi、不需要热点，
+所有流量通过一条常驻 RFCOMM 通道多路复用到手机，由手机通过自身当前默认网络出网。
 
 ```
 手表应用 → 127.0.0.1:7890（本地 HTTP 代理）
@@ -17,7 +17,7 @@
         ▼
    RFCOMM 单通道（多路复用）
         ▼
-手机 PhoneService ──► 真实 socket ──► 手机全局 VPN ──► Internet
+手机 PhoneService ──► 真实 socket ──► 手机网络 ──► Internet
 ```
 
 ## 功能
@@ -28,8 +28,8 @@
 - **划掉后台自愈**：`stopWithTask=false` + `onTaskRemoved` 用 `allowWhileIdle` 闹钟 3 秒拉回
 - **手表防息屏掉线**：服务持有 `PARTIAL_WAKE_LOCK`
 - **状态真实**：两端每 3 秒回写真实阶段/连接数/流量，不会假「未连接」
-- **网络体检**：用 Shizuku 只读执行 `settings`/`dumpsys`，检查代理、蓝牙、VPN、门户地址
-- **官方组件界面**：手机 Material 3（大标题栏、28dp 卡片、悬浮胶囊底栏）；手表 Wear Material 3（`ScreenScaffold` + 官方滚动位置指示条）
+- **网络体检**：使用原生 API 检测蓝牙通道、手机网络、出网连通性与电池优化白名单，并在有 Root/Shizuku 权限时定向检查 Wear 伴侣服务（`WearProxyService`）
+- **官方组件界面**：手机 Material 3 Expressive（`LargeFlexibleTopAppBar`、`SegmentedListItem`、`ShortNavigationBar`）；手表 Wear Material 3 Expressive（`AppScaffold` + `HorizontalPagerScaffold` + `TransformingLazyColumn` + `EdgeButton`）
 
 ## 安装
 

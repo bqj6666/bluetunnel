@@ -11,10 +11,8 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MotionScheme
-import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
@@ -24,9 +22,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.wear.compose.material3.ColorScheme as WearColorScheme
 import androidx.wear.compose.material3.MaterialTheme as WearMaterialTheme
+import androidx.wear.compose.material3.MotionScheme as WearMotionScheme
 import androidx.wear.compose.material3.dynamicColorScheme as wearDynamicColorScheme
 import io.github.bqj6666.bluetunnel.ui.TunnelState
 import io.github.bqj6666.bluetunnel.ui.phone.PhoneScreen
@@ -63,10 +61,7 @@ class MainActivity : ComponentActivity() {
         TunnelState.attach(this)
         enableEdgeToEdge()
 
-        isWatch = (resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK) ==
-            Configuration.UI_MODE_TYPE_WATCH ||
-            packageManager.hasSystemFeature("android.hardware.type.watch") ||
-            packageManager.hasSystemFeature("android.hardware.type.watch.round")
+        isWatch = DeviceRole.isWatch(this)
 
         runCatching {
             Shizuku.addRequestPermissionResultListener(shizukuPermissionListener)
@@ -142,11 +137,28 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun restartCompanion() {
+        Thread({
+            CompanionHealer.restart(this, "手动重启", manual = true)
+            if (PhoneService.RUNNING && TunnelState.state.value.phase != TunnelState.Phase.CONNECTED) {
+                runCatching {
+                    startService(Intent(this, PhoneService::class.java).setAction(WatchProxyService.ACTION_HEAL))
+                }
+            }
+            if (TunnelState.state.value.checks.isNotEmpty()) {
+                val results = runCatching { Diagnostics.run(this, false) }.getOrDefault(emptyList())
+                TunnelState.checks(results)
+            }
+        }, "manual-companion-restart").apply {
+            isDaemon = true
+            start()
+        }
+    }
+
     private fun runDiagnostics(watch: Boolean) {
-        if (!ShizukuBridge.granted()) return
         TunnelState.checksLoading(true)
         Thread({
-            val results = runCatching { Diagnostics.run(watch) }.getOrDefault(emptyList())
+            val results = runCatching { Diagnostics.run(this, watch) }.getOrDefault(emptyList())
             TunnelState.checks(results)
         }, "diagnostics").apply {
             isDaemon = true
@@ -183,7 +195,10 @@ class MainActivity : ComponentActivity() {
 
         if (watch) {
             val wearScheme = wearDynamicColorScheme(ctx) ?: WearColorScheme()
-            WearMaterialTheme(colorScheme = wearScheme) {
+            WearMaterialTheme(
+                colorScheme = wearScheme,
+                motionScheme = WearMotionScheme.expressive()
+            ) {
                 WearScreen(
                     onStart = { startServiceByRole(true) },
                     onStop = { stopServiceByRole(true) },
@@ -230,23 +245,16 @@ class MainActivity : ComponentActivity() {
             if (dark) darkColorScheme() else expressiveLightColorScheme()
         }
 
-        val shapes = Shapes(
-            extraSmall = RoundedCornerShape(8.dp),
-            small = RoundedCornerShape(12.dp),
-            medium = RoundedCornerShape(16.dp),
-            large = RoundedCornerShape(24.dp),
-            extraLarge = RoundedCornerShape(28.dp)
-        )
-
         MaterialExpressiveTheme(
             colorScheme = scheme,
-            motionScheme = MotionScheme.expressive(),
-            shapes = shapes
+            motionScheme = MotionScheme.expressive()
         ) {
             PhoneScreen(
+                darkTheme = dark,
                 onStart = { startServiceByRole(false) },
                 onStop = { stopServiceByRole(false) },
                 onHeal = { heal(false) },
+                onRestartCompanion = { restartCompanion() },
                 onRunDiagnostics = { runDiagnostics(false) },
                 onRequestShizuku = { ShizukuBridge.request() },
                 onRequestBluetooth = { requestBluetoothPermission() },

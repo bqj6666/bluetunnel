@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -33,7 +34,9 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.BluetoothConnected
 import androidx.compose.material.icons.rounded.BluetoothDisabled
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.ErrorOutline
@@ -48,29 +51,32 @@ import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Watch
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ContainedLoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LargeFlexibleTopAppBar
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.ShortNavigationBar
 import androidx.compose.material3.ShortNavigationBarArrangement
 import androidx.compose.material3.ShortNavigationBarDefaults
 import androidx.compose.material3.ShortNavigationBarItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
@@ -86,7 +92,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
@@ -96,22 +101,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.bqj6666.bluetunnel.BuildConfig
+import io.github.bqj6666.bluetunnel.CompanionHealer
 import io.github.bqj6666.bluetunnel.KeepAlive
 import io.github.bqj6666.bluetunnel.ui.TunnelState
-
-private val HERO_SHAPE = RoundedCornerShape(28.dp)
-private val METRIC_SHAPE = RoundedCornerShape(22.dp)
-
-private fun segmentedShape(index: Int, count: Int): Shape {
-    val outer = 24.dp
-    val inner = 6.dp
-    return when {
-        count <= 1 -> RoundedCornerShape(outer)
-        index == 0 -> RoundedCornerShape(topStart = outer, topEnd = outer, bottomStart = inner, bottomEnd = inner)
-        index == count - 1 -> RoundedCornerShape(topStart = inner, topEnd = inner, bottomStart = outer, bottomEnd = outer)
-        else -> RoundedCornerShape(inner)
-    }
-}
 
 private data class NavDestination(
     val title: String,
@@ -131,7 +123,7 @@ private val Destinations = listOf(
     ),
     NavDestination(
         title = "设置",
-        subtitle = "权限、保活与外观",
+        subtitle = "权限、自愈与外观",
         label = "设置",
         selectedIcon = Icons.Rounded.Settings,
         unselectedIcon = Icons.Outlined.Settings
@@ -148,9 +140,11 @@ private val Destinations = listOf(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun PhoneScreen(
+    darkTheme: Boolean,
     onStart: () -> Unit,
     onStop: () -> Unit,
     onHeal: () -> Unit,
+    onRestartCompanion: () -> Unit,
     onRunDiagnostics: () -> Unit,
     onRequestShizuku: () -> Unit,
     onRequestBluetooth: () -> Unit,
@@ -162,9 +156,19 @@ fun PhoneScreen(
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val dest = Destinations[page]
 
+    val colorScheme = MaterialTheme.colorScheme
+    // Android 16 / MD3E 官方表面层级
+    val canvasColor = if (darkTheme) colorScheme.surface else colorScheme.surfaceContainer
+    val itemContainerColor = if (darkTheme) colorScheme.surfaceContainer else colorScheme.surfaceContainerLowest
+    val navBarColor = colorScheme.surfaceContainerHigh
+
+    val slowEffects = MaterialTheme.motionScheme.slowEffectsSpec<Float>()
+    val fastEffects = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val fastSpatial = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = canvasColor,
         topBar = {
             LargeFlexibleTopAppBar(
                 title = {
@@ -183,14 +187,14 @@ fun PhoneScreen(
                 },
                 scrollBehavior = scrollBehavior,
                 colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer
+                    containerColor = canvasColor,
+                    scrolledContainerColor = colorScheme.surfaceContainerHigh
                 )
             )
         },
         bottomBar = {
             ShortNavigationBar(
-                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                containerColor = navBarColor,
                 arrangement = ShortNavigationBarArrangement.EqualWeight,
                 windowInsets = ShortNavigationBarDefaults.windowInsets
             ) {
@@ -211,11 +215,11 @@ fun PhoneScreen(
             }
         }
     ) { pad ->
-        val fadeSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
         AnimatedContent(
             targetState = page,
             transitionSpec = {
-                fadeIn(animationSpec = fadeSpec) togetherWith fadeOut(animationSpec = fadeSpec)
+                (fadeIn(animationSpec = slowEffects) + scaleIn(initialScale = 0.92f, animationSpec = fastSpatial)) togetherWith
+                    fadeOut(animationSpec = fastEffects)
             },
             label = "tabTransition",
             modifier = Modifier
@@ -233,20 +237,23 @@ fun PhoneScreen(
                 when (targetPage) {
                     0 -> OverviewPage(
                         s = s,
+                        itemContainerColor = itemContainerColor,
                         onStart = onStart,
                         onStop = onStop,
                         onHeal = onHeal,
+                        onRestartCompanion = onRestartCompanion,
                         onRunDiagnostics = onRunDiagnostics,
                         onRequestBluetooth = onRequestBluetooth
                     )
                     1 -> SettingsPage(
                         s = s,
                         ctx = ctx,
+                        itemContainerColor = itemContainerColor,
                         onRequestShizuku = onRequestShizuku,
                         onRequestBluetooth = onRequestBluetooth,
                         onThemeModeChange = onThemeModeChange
                     )
-                    else -> AboutPage()
+                    else -> AboutPage(itemContainerColor = itemContainerColor)
                 }
             }
         }
@@ -274,88 +281,31 @@ private fun SectionHeader(
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun SegmentedGroup(
-    count: Int,
-    content: @Composable (index: Int, shape: Shape) -> Unit
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        for (i in 0 until count) {
-            content(i, segmentedShape(i, count))
-        }
-    }
-}
-
-@Composable
-private fun SegmentedRowItem(
-    shape: Shape,
-    icon: ImageVector,
-    headline: String,
-    supporting: String? = null,
-    iconTint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    trailing: (@Composable () -> Unit)? = null
-) {
-    Surface(
-        shape = shape,
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        ListItem(
-            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-            leadingContent = {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = iconTint,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            },
-            supportingContent = supporting?.let {
-                {
-                    Text(
-                        it,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            },
-            trailingContent = trailing
-        ) {
-            Text(
-                headline,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
+private fun SwitchThumbIcon(checked: Boolean) {
+    Icon(
+        imageVector = if (checked) Icons.Rounded.Check else Icons.Rounded.Close,
+        contentDescription = null,
+        modifier = Modifier.size(SwitchDefaults.IconSize)
+    )
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun OverviewPage(
     s: TunnelState.Snapshot,
+    itemContainerColor: Color,
     onStart: () -> Unit,
     onStop: () -> Unit,
     onHeal: () -> Unit,
+    onRestartCompanion: () -> Unit,
     onRunDiagnostics: () -> Unit,
     onRequestBluetooth: () -> Unit
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
+    val itemColors = ListItemDefaults.segmentedColors(containerColor = itemContainerColor)
 
     val targetContainer = when {
         !s.serviceRunning -> colorScheme.surfaceContainerHighest
@@ -403,7 +353,7 @@ private fun OverviewPage(
 
     // 英雄状态卡
     Card(
-        shape = HERO_SHAPE,
+        shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(
             containerColor = heroContainer,
             contentColor = heroContent
@@ -414,25 +364,26 @@ private fun OverviewPage(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(64.dp)
-                        .clip(badgeShape)
-                        .background(heroContent.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (s.phase == TunnelState.Phase.CONNECTING && s.serviceRunning) {
-                        LoadingIndicator(
-                            modifier = Modifier.size(36.dp),
-                            color = heroContent
-                        )
-                    } else {
+                if (s.phase == TunnelState.Phase.CONNECTING && s.serviceRunning) {
+                    ContainedLoadingIndicator(
+                        modifier = Modifier.size(64.dp),
+                        containerColor = heroContent.copy(alpha = 0.14f),
+                        indicatorColor = heroContent
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(badgeShape)
+                            .background(heroContent.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center
+                    ) {
                         Icon(
                             imageVector = statusIcon,
                             contentDescription = statusTitle,
@@ -442,10 +393,13 @@ private fun OverviewPage(
                     }
                 }
                 Spacer(Modifier.width(16.dp))
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     Text(
                         text = statusTitle,
-                        style = MaterialTheme.typography.headlineSmallEmphasized,
+                        style = MaterialTheme.typography.headlineMediumEmphasized,
                         color = heroContent
                     )
                     Text(
@@ -485,41 +439,75 @@ private fun OverviewPage(
                 }
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Button(
-                    onClick = { if (s.serviceRunning) onStop() else onStart() },
-                    shapes = ButtonDefaults.shapes(),
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 50.dp),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(
-                        imageVector = if (s.serviceRunning) Icons.Rounded.PowerSettingsNew else Icons.Rounded.PlayArrow,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(if (s.serviceRunning) "停止服务" else "启动服务")
+                    Button(
+                        onClick = { if (s.serviceRunning) onStop() else onStart() },
+                        shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(ButtonDefaults.MediumContainerHeight),
+                        contentPadding = PaddingValues(horizontal = 16.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (s.serviceRunning) Icons.Rounded.PowerSettingsNew else Icons.Rounded.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (s.serviceRunning) "停止服务" else "启动服务")
+                    }
+
+                    FilledTonalButton(
+                        onClick = onHeal,
+                        enabled = s.serviceRunning,
+                        shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier.height(ButtonDefaults.MediumContainerHeight),
+                        contentPadding = PaddingValues(horizontal = 20.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("重建")
+                    }
                 }
 
                 FilledTonalButton(
-                    onClick = onHeal,
-                    enabled = s.serviceRunning,
+                    onClick = onRestartCompanion,
+                    enabled = !s.companionRestarting,
                     shapes = ButtonDefaults.shapes(),
-                    modifier = Modifier.heightIn(min = 50.dp),
-                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp)
+                    if (s.companionRestarting) {
+                        LoadingIndicator(modifier = Modifier.size(18.dp))
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Sync,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (s.companionRestarting) "正在重启 Wear 伴侣..." else "重启 Wear 伴侣")
+                }
+
+                if (s.companionStatus.isNotBlank()) {
+                    Text(
+                        text = s.companionStatus,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = heroContent.copy(alpha = 0.85f),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 4.dp)
                     )
-                    Spacer(Modifier.width(6.dp))
-                    Text("重建")
                 }
             }
         }
@@ -528,7 +516,7 @@ private fun OverviewPage(
     // Android 12+ 蓝牙权限缺失提示
     if (!s.bluetoothGranted) {
         Surface(
-            shape = RoundedCornerShape(24.dp),
+            shape = MaterialTheme.shapes.extraLarge,
             color = colorScheme.errorContainer,
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -556,7 +544,7 @@ private fun OverviewPage(
                         color = colorScheme.onErrorContainer.copy(alpha = 0.85f)
                     )
                 }
-                FilledTonalButton(onClick = onRequestBluetooth) {
+                FilledTonalButton(onClick = onRequestBluetooth, shapes = ButtonDefaults.shapes()) {
                     Text("授权")
                 }
             }
@@ -573,23 +561,26 @@ private fun OverviewPage(
             label = "活跃连接",
             value = s.activeStreams.toString(),
             icon = Icons.Rounded.Speed,
+            containerColor = itemContainerColor,
             modifier = Modifier.weight(1f)
         )
         MetricCard(
             label = "上行",
             value = fmt(s.txBytes),
             icon = Icons.Rounded.ArrowUpward,
+            containerColor = itemContainerColor,
             modifier = Modifier.weight(1f)
         )
         MetricCard(
             label = "下行",
             value = fmt(s.rxBytes),
             icon = Icons.Rounded.ArrowDownward,
+            containerColor = itemContainerColor,
             modifier = Modifier.weight(1f)
         )
     }
 
-    // 连接参数分组
+    // 连接参数分段列表
     SectionHeader("通道信息")
     val infoItems = listOf(
         Triple(Icons.Rounded.Dns, "手表代理地址", s.proxy),
@@ -600,58 +591,86 @@ private fun OverviewPage(
         ),
         Triple(Icons.Rounded.Shield, "Shizuku 状态", s.shizuku)
     )
-    SegmentedGroup(count = infoItems.size) { index, shape ->
-        val (icon, title, value) = infoItems[index]
-        SegmentedRowItem(
-            shape = shape,
-            icon = icon,
-            headline = title,
-            supporting = value,
-            iconTint = colorScheme.primary
-        )
+    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+        infoItems.forEachIndexed { index, (icon, title, value) ->
+            SegmentedListItem(
+                shapes = ListItemDefaults.segmentedShapes(index = index, count = infoItems.size),
+                colors = itemColors,
+                leadingContent = {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = colorScheme.primary,
+                        modifier = Modifier.size(24.dp)
+                    )
+                },
+                supportingContent = {
+                    Text(
+                        value,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            ) {
+                Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 
-    // 网络体检（Shizuku 已授权时可用）
-    val shizukuGranted = s.shizuku == "已授权"
+    // 网络体检（无需 Shizuku 亦可运行原生检测；有权限时额外检查 WearProxyService）
     SectionHeader(
         text = "网络体检",
         trailing = {
             TextButton(
                 onClick = onRunDiagnostics,
-                enabled = shizukuGranted && !s.checksLoading
+                enabled = !s.checksLoading
             ) {
                 if (s.checksLoading) {
                     LoadingIndicator(modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                 }
-                Text(if (shizukuGranted) "立即体检" else "需 Shizuku")
+                Text("立即体检")
             }
         }
     )
     if (s.checks.isEmpty()) {
         Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = colorScheme.surfaceContainer,
+            shape = MaterialTheme.shapes.extraLarge,
+            color = itemContainerColor,
             modifier = Modifier.fillMaxWidth()
         ) {
             Text(
-                text = if (shizukuGranted) "点击“立即体检”检查蓝牙、代理、VPN 与门户检测状态"
-                else "在“设置”中授权 Shizuku 后，可一键诊断网络状态",
+                text = "点击“立即体检”检测蓝牙通道、Wear 伴侣服务、手机网络与出网连通性",
                 style = MaterialTheme.typography.bodyMedium,
                 color = colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)
             )
         }
     } else {
-        SegmentedGroup(count = s.checks.size) { index, shape ->
-            val check = s.checks[index]
-            SegmentedRowItem(
-                shape = shape,
-                icon = if (check.ok) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
-                iconTint = if (check.ok) colorScheme.primary else colorScheme.error,
-                headline = check.title,
-                supporting = check.detail
-            )
+        Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+            s.checks.forEachIndexed { index, check ->
+                SegmentedListItem(
+                    shapes = ListItemDefaults.segmentedShapes(index = index, count = s.checks.size),
+                    colors = itemColors,
+                    leadingContent = {
+                        Icon(
+                            imageVector = if (check.ok) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
+                            contentDescription = null,
+                            tint = if (check.ok) colorScheme.primary else colorScheme.error,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    },
+                    supportingContent = {
+                        Text(
+                            check.detail,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                ) {
+                    Text(check.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
         }
     }
 }
@@ -662,11 +681,12 @@ private fun MetricCard(
     label: String,
     value: String,
     icon: ImageVector,
+    containerColor: Color,
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = METRIC_SHAPE,
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = MaterialTheme.shapes.large,
+        color = containerColor,
         modifier = modifier
     ) {
         Column(
@@ -682,7 +702,9 @@ private fun MetricCard(
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = value,
-                    style = MaterialTheme.typography.titleMediumEmphasized,
+                    style = MaterialTheme.typography.titleLargeEmphasized.copy(
+                        fontFeatureSettings = "tnum"
+                    ),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -703,69 +725,150 @@ private fun MetricCard(
 private fun SettingsPage(
     s: TunnelState.Snapshot,
     ctx: Context,
+    itemContainerColor: Color,
     onRequestShizuku: () -> Unit,
     onRequestBluetooth: () -> Unit,
     onThemeModeChange: (Int) -> Unit
 ) {
+    val colorScheme = MaterialTheme.colorScheme
+    val itemColors = ListItemDefaults.segmentedColors(containerColor = itemContainerColor)
     val shizukuGranted = s.shizuku == "已授权"
     val themeLabels = listOf("跟随系统", "浅色", "深色")
 
     SectionHeader("权限与保活")
-    SegmentedGroup(count = 3) { index, shape ->
-        when (index) {
-            0 -> SegmentedRowItem(
-                shape = shape,
-                icon = Icons.Rounded.Bluetooth,
-                iconTint = if (s.bluetoothGranted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                headline = "附近设备权限",
-                supporting = if (s.bluetoothGranted) "已授权，可建立 RFCOMM 连接" else "未授权，连接功能不可用",
-                trailing = {
-                    FilledTonalButton(onClick = onRequestBluetooth, enabled = !s.bluetoothGranted) {
-                        Text(if (s.bluetoothGranted) "已授权" else "授权")
+    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+        val count = 4
+        SegmentedListItem(
+            onClick = { if (!s.bluetoothGranted) onRequestBluetooth() },
+            enabled = true,
+            shapes = ListItemDefaults.segmentedShapes(index = 0, count = count),
+            colors = itemColors,
+            leadingContent = {
+                Icon(
+                    imageVector = Icons.Rounded.Bluetooth,
+                    contentDescription = null,
+                    tint = if (s.bluetoothGranted) colorScheme.primary else colorScheme.error,
+                    modifier = Modifier.size(24.dp)
+                )
+            },
+            supportingContent = {
+                Text(
+                    if (s.bluetoothGranted) "已授权，可建立 RFCOMM 连接" else "未授权，点击授予以监听手表连接"
+                )
+            },
+            trailingContent = {
+                FilledTonalButton(
+                    onClick = onRequestBluetooth,
+                    enabled = !s.bluetoothGranted,
+                    shapes = ButtonDefaults.shapes()
+                ) {
+                    Text(if (s.bluetoothGranted) "已授权" else "授权")
+                }
+            }
+        ) {
+            Text("附近设备权限", maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+
+        SegmentedListItem(
+            onClick = { if (s.shizuku == "待授权") onRequestShizuku() },
+            enabled = true,
+            shapes = ListItemDefaults.segmentedShapes(index = 1, count = count),
+            colors = itemColors,
+            leadingContent = {
+                Icon(
+                    imageVector = Icons.Rounded.Security,
+                    contentDescription = null,
+                    tint = if (shizukuGranted) colorScheme.primary else colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(24.dp)
+                )
+            },
+            supportingContent = {
+                Text(
+                    when (s.shizuku) {
+                        "已授权" -> "已授权，可用于伴侣检测与保活"
+                        "待授权" -> "服务已运行，点击授权"
+                        else -> "未检测到 Shizuku 服务"
                     }
+                )
+            },
+            trailingContent = {
+                FilledTonalButton(
+                    onClick = onRequestShizuku,
+                    enabled = s.shizuku == "待授权",
+                    shapes = ButtonDefaults.shapes()
+                ) {
+                    Text(if (shizukuGranted) "已授权" else "授权")
                 }
-            )
-            1 -> SegmentedRowItem(
-                shape = shape,
-                icon = Icons.Rounded.Security,
-                iconTint = if (shizukuGranted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                headline = "Shizuku",
-                supporting = when (s.shizuku) {
-                    "已授权" -> "已授权，可用于体检、保活与伴侣自愈"
-                    "待授权" -> "服务已运行，等待授权"
-                    else -> "未检测到 Shizuku 服务"
-                },
-                trailing = {
-                    FilledTonalButton(
-                        onClick = onRequestShizuku,
-                        enabled = s.shizuku == "待授权"
-                    ) {
-                        Text(if (shizukuGranted) "已授权" else "授权")
-                    }
-                }
-            )
-            else -> SegmentedRowItem(
-                shape = shape,
-                icon = Icons.Rounded.Shield,
-                iconTint = MaterialTheme.colorScheme.primary,
-                headline = "免冻结保活",
-                supporting = if (shizukuGranted) "启动时重放后台豁免、active 活跃档与 Doze 白名单"
-                else "需先授权 Shizuku",
-                trailing = {
-                    Switch(
-                        checked = s.keepAlive,
-                        enabled = shizukuGranted,
-                        onCheckedChange = { KeepAlive.setEnabled(ctx, it) }
-                    )
-                }
-            )
+            }
+        ) {
+            Text("Shizuku", maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+
+        SegmentedListItem(
+            checked = s.keepAlive,
+            onCheckedChange = { KeepAlive.setEnabled(ctx, it) },
+            enabled = shizukuGranted,
+            shapes = ListItemDefaults.segmentedShapes(index = 2, count = count),
+            colors = itemColors,
+            leadingContent = {
+                Icon(
+                    imageVector = Icons.Rounded.Shield,
+                    contentDescription = null,
+                    tint = colorScheme.primary,
+                    modifier = Modifier.size(24.dp)
+                )
+            },
+            supportingContent = {
+                Text(
+                    if (shizukuGranted) "启动时重放后台豁免、active 活跃档与 Doze 白名单"
+                    else "需先授权 Shizuku"
+                )
+            },
+            trailingContent = {
+                Switch(
+                    checked = s.keepAlive,
+                    enabled = shizukuGranted,
+                    onCheckedChange = null,
+                    thumbContent = { SwitchThumbIcon(s.keepAlive) }
+                )
+            }
+        ) {
+            Text("免冻结保活", maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+
+        SegmentedListItem(
+            checked = s.autoHealCompanion,
+            onCheckedChange = { CompanionHealer.setAutoHealEnabled(ctx, it) },
+            enabled = true,
+            shapes = ListItemDefaults.segmentedShapes(index = 3, count = count),
+            colors = itemColors,
+            leadingContent = {
+                Icon(
+                    imageVector = Icons.Rounded.Sync,
+                    contentDescription = null,
+                    tint = colorScheme.primary,
+                    modifier = Modifier.size(24.dp)
+                )
+            },
+            supportingContent = {
+                Text("开机、网络切换或断连超时自动重启 WearProxyService（Root 静默 / Shizuku 兜底）")
+            },
+            trailingContent = {
+                Switch(
+                    checked = s.autoHealCompanion,
+                    onCheckedChange = null,
+                    thumbContent = { SwitchThumbIcon(s.autoHealCompanion) }
+                )
+            }
+        ) {
+            Text("Wear 伴侣自动自愈", maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 
     SectionHeader("外观")
     Surface(
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = MaterialTheme.shapes.extraLarge,
+        color = itemContainerColor,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -778,26 +881,18 @@ private fun SettingsPage(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Palette,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Rounded.Palette,
+                    contentDescription = null,
+                    tint = colorScheme.primary,
+                    modifier = Modifier.size(24.dp)
+                )
                 Column {
                     Text("主题模式", style = MaterialTheme.typography.titleMedium)
                     Text(
                         "支持 Android 12+ 动态取色与即时切换",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -808,8 +903,9 @@ private fun SettingsPage(
                 horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween)
             ) {
                 themeLabels.forEachIndexed { index, label ->
+                    val checked = s.themeMode == index
                     ToggleButton(
-                        checked = s.themeMode == index,
+                        checked = checked,
                         onCheckedChange = { onThemeModeChange(index) },
                         shapes = when (index) {
                             0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
@@ -820,6 +916,14 @@ private fun SettingsPage(
                             .weight(1f)
                             .semantics { role = Role.RadioButton }
                     ) {
+                        if (checked) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                        }
                         Text(label, maxLines = 1)
                     }
                 }
@@ -830,12 +934,15 @@ private fun SettingsPage(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun AboutPage() {
+private fun AboutPage(itemContainerColor: Color) {
+    val colorScheme = MaterialTheme.colorScheme
+    val itemColors = ListItemDefaults.segmentedColors(containerColor = itemContainerColor)
+
     Card(
-        shape = HERO_SHAPE,
+        shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+            containerColor = colorScheme.primaryContainer,
+            contentColor = colorScheme.onPrimaryContainer
         ),
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -850,30 +957,30 @@ private fun AboutPage() {
                 modifier = Modifier
                     .size(64.dp)
                     .clip(MaterialShapes.Cookie9Sided.toShape())
-                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)),
+                    .background(colorScheme.primary.copy(alpha = 0.2f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Bluetooth,
                     contentDescription = "BlueTunnel",
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                    tint = colorScheme.onPrimaryContainer,
                     modifier = Modifier.size(30.dp)
                 )
             }
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     "BlueTunnel",
-                    style = MaterialTheme.typography.headlineSmallEmphasized
+                    style = MaterialTheme.typography.headlineMediumEmphasized
                 )
                 Text(
-                    "纯蓝牙隧道 · 把手机 VPN 借给手表",
+                    "纯蓝牙隧道 · 通过蓝牙共享手机网络",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                    color = colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
                 )
                 Spacer(Modifier.height(2.dp))
                 Surface(
                     shape = RoundedCornerShape(50),
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.12f)
+                    color = colorScheme.onPrimaryContainer.copy(alpha = 0.12f)
                 ) {
                     Text(
                         "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
@@ -891,15 +998,24 @@ private fun AboutPage() {
         Triple(Icons.Rounded.Code, "包名", "io.github.bqj6666.bluetunnel"),
         Triple(Icons.Rounded.Dns, "帧协议", "OPEN / DATA / CLOSE / PING / PONG")
     )
-    SegmentedGroup(count = versionItems.size) { index, shape ->
-        val (icon, label, value) = versionItems[index]
-        SegmentedRowItem(
-            shape = shape,
-            icon = icon,
-            headline = label,
-            supporting = value,
-            iconTint = MaterialTheme.colorScheme.primary
-        )
+    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+        versionItems.forEachIndexed { index, (icon, label, value) ->
+            SegmentedListItem(
+                shapes = ListItemDefaults.segmentedShapes(index = index, count = versionItems.size),
+                colors = itemColors,
+                leadingContent = {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = colorScheme.primary,
+                        modifier = Modifier.size(24.dp)
+                    )
+                },
+                supportingContent = { Text(value) }
+            ) {
+                Text(label)
+            }
+        }
     }
 
     SectionHeader("开源")
@@ -907,15 +1023,24 @@ private fun AboutPage() {
         Triple(Icons.Rounded.Gavel, "许可协议", "MITNC-1.0"),
         Triple(Icons.Rounded.Code, "源码仓库", "github.com/bqj6666/bluetunnel")
     )
-    SegmentedGroup(count = ossItems.size) { index, shape ->
-        val (icon, label, value) = ossItems[index]
-        SegmentedRowItem(
-            shape = shape,
-            icon = icon,
-            headline = label,
-            supporting = value,
-            iconTint = MaterialTheme.colorScheme.primary
-        )
+    Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+        ossItems.forEachIndexed { index, (icon, label, value) ->
+            SegmentedListItem(
+                shapes = ListItemDefaults.segmentedShapes(index = index, count = ossItems.size),
+                colors = itemColors,
+                leadingContent = {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = colorScheme.primary,
+                        modifier = Modifier.size(24.dp)
+                    )
+                },
+                supportingContent = { Text(value) }
+            ) {
+                Text(label)
+            }
+        }
     }
 }
 

@@ -18,7 +18,7 @@
 2. `WatchProxyService` 解析 `CONNECT host:port`（或普通 HTTP 绝对 URI），分配 streamId，发送 `OPEN`
 3. `PhoneService` 收到 `OPEN`，`Socket.connect()` 到目标，回 `OPEN_OK`
 4. 之后双向以 `DATA` 帧传输；任一方向 EOF 发 `CLOSE`
-5. 手机端 socket 由系统 VPN 路由，出口即手机 VPN
+5. 手机端 socket 走系统当前默认网络出网
 
 ## 并发模型
 

@@ -17,6 +17,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import io.github.bqj6666.bluetunnel.ui.TunnelState
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -33,13 +34,15 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** 手机侧：蓝牙服务端 + 多路复用转发 */
+/** 手机侧：蓝牙服务端 + 多路复用转发 + Wear 伴侣自愈 */
 class PhoneService : Service() {
 
     private fun flog(m: String) = FileLog.log(this, m)
 
     companion object {
         const val TAG = "BTPipe"
+        const val EXTRA_FROM_BOOT = "from_boot"
+        const val ACTION_RESTART_COMPANION = "io.github.bqj6666.bluetunnel.RESTART_COMPANION"
         val SVC: UUID = UUID.fromString("8b7f1e2a-5c1d-4a3e-9f2b-1c7d6e5f4a3b")
         @Volatile var RUNNING = false
     }
@@ -55,8 +58,9 @@ class PhoneService : Service() {
     @Volatile private var currentBt: BluetoothSocket? = null
     @Volatile private var serverSocket: BluetoothServerSocket? = null
     @Volatile private var activeStreams = 0
+    @Volatile private var lastInboundElapsed = 0L
 
-    @Volatile private var lastNetReset = 0L
+    @Volatile private var lastNetResetElapsed = 0L
     @Volatile private var lastNetwork: Network? = null
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
     private val liveSockets: MutableSet<Socket> = ConcurrentHashMap.newKeySet()
@@ -67,7 +71,8 @@ class PhoneService : Service() {
     private var tickerThread: Thread? = null
 
     private val failTimes = ArrayDeque<Long>()
-    @Volatile private var lastCompanionKill = 0L
+    private val bootHealScheduled = AtomicBoolean(false)
+    @Volatile private var disconnectHealAttempts = 0
 
     override fun onCreate() {
         TunnelState.attach(this)
@@ -94,6 +99,11 @@ class PhoneService : Service() {
         tickerThread = Thread({
             while (running) {
                 runCatching {
+                    val now = SystemClock.elapsedRealtime()
+                    if (sessionActive && lastInboundElapsed > 0L && now - lastInboundElapsed > 90_000L) {
+                        flog("会话静默超 90s，关闭僵尸蓝牙连接")
+                        runCatching { currentBt?.close() }
+                    }
                     val phase = TunnelState.state.value.phase
                     if (sessionActive) {
                         if (phase != TunnelState.Phase.CONNECTED) {
@@ -116,48 +126,28 @@ class PhoneService : Service() {
         }
     }
 
-    /** 连续 OPEN 失败 → 温和重启 Wear 伴侣（am kill，系统会自动拉回），冷却 10 分钟 */
+    /** 60 秒内 OPEN 失败 2 次 → 自动重启 Wear 伴侣以重建网络通道 */
     @Synchronized
     private fun noteOpenFailure() {
-        val now = System.currentTimeMillis()
+        val now = SystemClock.elapsedRealtime()
         failTimes.addLast(now)
-        while (failTimes.isNotEmpty() && now - failTimes.first() > 60000L) failTimes.removeFirst()
+        while (failTimes.isNotEmpty() && now - failTimes.first() > 60_000L) failTimes.removeFirst()
         if (failTimes.size < 2) return
-        if (now - lastCompanionKill < 10 * 60 * 1000L) return
-        lastCompanionKill = now
         failTimes.clear()
-        flog("60s 内 OPEN 失败 2 次，am kill Wear 伴侣以重建网络")
+        flog("60s 内 OPEN 失败 2 次，触发 Wear 伴侣自愈")
         Thread({
-            val root = runCatching {
-                val p = Runtime.getRuntime().exec(arrayOf("su", "-c", "id"))
-                val done = p.waitFor(5, TimeUnit.SECONDS)
-                if (!done) { p.destroyForcibly(); false } else p.exitValue() == 0
-            }.getOrDefault(false)
-            if (root) {
-                runCatching {
-                    val p = Runtime.getRuntime().exec(
-                        arrayOf("su", "-c", "am kill com.google.android.apps.wear.companion")
-                    )
-                    if (!p.waitFor(5, TimeUnit.SECONDS)) p.destroyForcibly()
-                }
-                flog("伴侣已 am kill（root）")
-            } else {
-                val cmd = "am force-stop com.google.android.apps.wear.companion; " +
-                    "sleep 1; monkey -p com.google.android.apps.wear.companion -c android.intent.category.LAUNCHER 1"
-                val ok = ShizukuBridge.shell(cmd)
-                flog("伴侣已 force-stop 并拉起（shizuku=$ok）")
-            }
+            CompanionHealer.restart(this, "60s 内 OPEN 失败 2 次", manual = false)
         }, "companion-heal").apply { isDaemon = true }.start()
     }
 
     private fun closeLiveSockets(reason: String) {
-        val now = System.currentTimeMillis()
+        val now = SystemClock.elapsedRealtime()
         if (liveSockets.isEmpty()) {
             flog("$reason（无活跃出站流）")
             return
         }
-        if (now - lastNetReset < 10000L) return
-        lastNetReset = now
+        if (now - lastNetResetElapsed < 10_000L) return
+        lastNetResetElapsed = now
         val snapshot = liveSockets.toList()
         liveSockets.clear()
         snapshot.forEach { runCatching { it.close() } }
@@ -172,19 +162,49 @@ class PhoneService : Service() {
                     val prev = lastNetwork
                     lastNetwork = network
                     if (prev == null || prev == network) return
-                    closeLiveSockets("默认网络切换（VPN 重连）")
+                    closeLiveSockets("默认网络已切换")
+                    if (CompanionHealer.autoHealEnabled(this@PhoneService) &&
+                        (!sessionActive || (SystemClock.elapsedRealtime() < 5 * 60_000L && CompanionHealer.hasSilentRoot()))
+                    ) {
+                        Thread({
+                            CompanionHealer.restart(this@PhoneService, "默认网络切换后刷新 Wear 伴侣", manual = false)
+                        }, "net-companion-heal").apply { isDaemon = true }.start()
+                    }
                 }
 
                 override fun onLost(network: Network) {
                     if (lastNetwork == network) {
                         lastNetwork = null
                     }
-                    closeLiveSockets("默认网络断开（VPN 断开）")
+                    closeLiveSockets("默认网络断开")
                 }
             }
             networkCallback = cb
             cm.registerDefaultNetworkCallback(cb)
-        }
+        }.onFailure { flog("注册网络监听失败: $it") }
+    }
+
+    private fun scheduleBootHeal() {
+        if (!bootHealScheduled.compareAndSet(false, true)) return
+        flog("检测到开机启动，将在 35 秒后检查 Wear 伴侣状态")
+        Thread({
+            var waited = 0
+            while (running && waited < 35) {
+                try {
+                    Thread.sleep(1000L)
+                } catch (_: InterruptedException) {
+                    return@Thread
+                }
+                waited++
+            }
+            if (!running || !CompanionHealer.autoHealEnabled(this)) return@Thread
+            if (!sessionActive || CompanionHealer.hasSilentRoot()) {
+                CompanionHealer.restart(this, "手机重启后自动刷新 Wear 伴侣", manual = false)
+                if (!sessionActive) {
+                    runCatching { serverSocket?.close() }
+                }
+            }
+        }, "boot-companion-heal").apply { isDaemon = true }.start()
     }
 
     private fun hasBluetoothPermission(): Boolean {
@@ -216,15 +236,30 @@ class PhoneService : Service() {
                 serverSocket = ss
                 ss.use {
                     flog("服务端监听中")
-                    var lastAccept = System.currentTimeMillis()
+                    var lastAcceptElapsed = SystemClock.elapsedRealtime()
                     var staleRounds = 0
                     while (running) {
                         val s = try {
                             ss.accept(60000)
                         } catch (_: SocketTimeoutException) {
-                            if (!sessionActive && System.currentTimeMillis() - lastAccept > 90000) {
+                            val elapsed = SystemClock.elapsedRealtime() - lastAcceptElapsed
+                            if (!sessionActive && elapsed > 90_000L) {
                                 staleRounds++
-                                flog("监听空闲 ${(System.currentTimeMillis() - lastAccept) / 1000}s，重建通道（第 $staleRounds 次）")
+                                flog("监听空闲 ${elapsed / 1000}s，重建通道（第 $staleRounds 次）")
+                                if (disconnectHealAttempts < 2 &&
+                                    TunnelState.state.value.watchName.isNotBlank() &&
+                                    CompanionHealer.autoHealEnabled(this)
+                                ) {
+                                    disconnectHealAttempts++
+                                    val attempt = disconnectHealAttempts
+                                    Thread({
+                                        CompanionHealer.restart(
+                                            this,
+                                            "断连超 90s（第 $attempt 次）",
+                                            manual = false
+                                        )
+                                    }, "idle-companion-heal").apply { isDaemon = true }.start()
+                                }
                                 break
                             }
                             continue
@@ -236,8 +271,9 @@ class PhoneService : Service() {
                             runCatching { s.close() }
                             break
                         }
-                        lastAccept = System.currentTimeMillis()
+                        lastAcceptElapsed = SystemClock.elapsedRealtime()
                         staleRounds = 0
+                        disconnectHealAttempts = 0
                         val addr = runCatching { s.remoteDevice.address }.getOrDefault("unknown")
                         val name = runCatching { s.remoteDevice.name }.getOrNull()
                         flog("连接来自 $addr")
@@ -249,6 +285,7 @@ class PhoneService : Service() {
                             runCatching { old.close() }
                         }
                         sessionActive = true
+                        lastInboundElapsed = SystemClock.elapsedRealtime()
                         TunnelState.watch(name?.takeIf { it.isNotBlank() } ?: addr)
                         TunnelState.phase(TunnelState.Phase.CONNECTED, "手表已连接")
                         Thread({ session(s) }, "bt-session").apply { isDaemon = true }.start()
@@ -313,8 +350,10 @@ class PhoneService : Service() {
             val input = DataInputStream(BufferedInputStream(bt.inputStream, 16384))
             val out = DataOutputStream(BufferedOutputStream(bt.outputStream, 16384))
             outRef = out
+            lastInboundElapsed = SystemClock.elapsedRealtime()
             while (running && sessionAlive.get()) {
                 val f = Frames.read(input)
+                lastInboundElapsed = SystemClock.elapsedRealtime()
                 if (f.type != Frames.DATA && f.type != Frames.PING) {
                     flog("frame type=${f.type} id=${f.id} len=${f.payload.size}")
                 }
@@ -393,6 +432,7 @@ class PhoneService : Service() {
             if (currentBt === bt) {
                 currentBt = null
                 sessionActive = false
+                lastInboundElapsed = 0L
                 activeStreams = 0
                 TunnelState.streams(0)
                 TunnelState.phase(
@@ -450,20 +490,34 @@ class PhoneService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == WatchProxyService.ACTION_HEAL) {
-            flog("收到自愈请求：重建监听并断开旧会话")
-            TunnelState.phase(TunnelState.Phase.CONNECTING, "正在重建通道")
-            Thread({
-                runCatching { currentBt?.close() }
-                runCatching { serverSocket?.close() }
-            }, "phone-heal").apply { isDaemon = true }.start()
+        if (intent?.getBooleanExtra(EXTRA_FROM_BOOT, false) == true) {
+            scheduleBootHeal()
+        }
+        when (intent?.action) {
+            WatchProxyService.ACTION_HEAL -> {
+                flog("收到自愈请求：重建监听并断开旧会话")
+                TunnelState.phase(TunnelState.Phase.CONNECTING, "正在重建通道")
+                Thread({
+                    runCatching { currentBt?.close() }
+                    runCatching { serverSocket?.close() }
+                }, "phone-heal").apply { isDaemon = true }.start()
+            }
+            ACTION_RESTART_COMPANION -> {
+                flog("收到手动重启 Wear 伴侣请求")
+                Thread({
+                    CompanionHealer.restart(this, "手动重启", manual = true)
+                    if (!sessionActive) {
+                        runCatching { serverSocket?.close() }
+                    }
+                }, "manual-companion-heal").apply { isDaemon = true }.start()
+            }
         }
         return START_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
-    /** 从最近任务划掉后，用非唤醒 AlarmManager 拉回服务（对齐 FxxkMoondrop 的兜底策略） */
+    /** 从最近任务划掉后，用非唤醒 AlarmManager 拉回服务 */
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
         runCatching {

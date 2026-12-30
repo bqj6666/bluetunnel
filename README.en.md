@@ -7,9 +7,9 @@
 ![minSdk](https://img.shields.io/badge/minSdk-30-3ddc84)
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](https://github.com/the-shop/mitnc/blob/main/LICENSE)
 
-Borrow your phone's VPN for a Wear OS watch over a **pure Bluetooth tunnel**.
+Share your phone's network with a Wear OS watch over a **pure Bluetooth tunnel**.
 No Wi-Fi, no hotspot: every request from the watch is multiplexed over one
-persistent RFCOMM channel and served by the phone through its own system-wide VPN.
+persistent RFCOMM channel and served by the phone through its current default network.
 
 ```
 Watch apps → 127.0.0.1:7890 (local HTTP proxy)
@@ -17,7 +17,7 @@ Watch apps → 127.0.0.1:7890 (local HTTP proxy)
           ▼
      single RFCOMM channel (multiplexed)
           ▼
-Phone PhoneService ──► real socket ──► phone VPN ──► Internet
+Phone PhoneService ──► real socket ──► phone network ──► Internet
 ```
 
 ## Features
@@ -29,9 +29,8 @@ Phone PhoneService ──► real socket ──► phone VPN ──► Internet
   restarts the service within 3 seconds
 - **Watch stays awake** — the watch service holds a `PARTIAL_WAKE_LOCK`
 - **Truthful state** — both sides republish phase / stream count / traffic every 3 s
-- **Network self-check** — read-only `settings` / `dumpsys` probes via Shizuku
-- **Official Material 3 UI** — phone: large top app bar, 28dp cards, floating capsule
-  nav bar; watch: Wear `ScreenScaffold` with the built-in scroll position indicator
+- **Network self-check** — native checks for Bluetooth, phone network, outbound reachability, and battery optimization, plus targeted `WearProxyService` inspection via Root/Shizuku
+- **Official Material 3 Expressive UI** — phone: `LargeFlexibleTopAppBar`, `SegmentedListItem`, `ShortNavigationBar`; watch: Wear `AppScaffold`, `HorizontalPagerScaffold`, `TransformingLazyColumn`, and `EdgeButton`
 
 ## Install
 

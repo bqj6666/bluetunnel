@@ -5,7 +5,7 @@
 **现象**：Pixel Watch 5（德国版，Wi-Fi）上 `com.fitbit.ecg` 打开即报不可用；手机 Health 应用内无 ECG 入口。
 
 **已排除**：
-- 网络、VPN、代理（关掉 BT Pipe 结果一致）
+- 网络与代理（关掉 BT Pipe 结果一致）
 - 账号国家、付款资料国家、Health 资料位置（都设为台湾）
 - 手表应用语言、手机 SIM 国家码（resetprop 改 tw 无效）
 - 系统组件缺失（GMS 26.46.33、ECG 1.0.16011.2 均为最新）

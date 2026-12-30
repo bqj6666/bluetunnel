@@ -25,7 +25,7 @@ class GuardJob : JobService() {
     }
 
     override fun onStartJob(params: JobParameters): Boolean {
-        val isWatch = packageManager.hasSystemFeature("android.hardware.type.watch")
+        val isWatch = DeviceRole.isWatch(this)
         if (isWatch && !WatchProxyService.RUNNING) {
             Log.i("BTPipe", "守护：手表服务未运行，拉起")
             runCatching { startForegroundService(android.content.Intent(this, WatchProxyService::class.java)) }

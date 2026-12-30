@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberOverscrollEffect
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.BluetoothSearching
@@ -208,7 +209,10 @@ private fun WearStatusPage(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             if (s.serviceRunning && s.phase == TunnelState.Phase.CONNECTING) {
-                                CircularProgressIndicator()
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.5.dp
+                                )
                             } else {
                                 Icon(
                                     imageVector = when {
@@ -245,7 +249,7 @@ private fun WearStatusPage(
             }
             item {
                 Card(
-                    onClick = {},
+                    onClick = onHeal,
                     modifier = Modifier
                         .fillMaxWidth()
                         .transformedHeight(this, transformationSpec)

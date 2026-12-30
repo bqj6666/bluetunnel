@@ -30,6 +30,9 @@ object TunnelState {
         val checksLoading: Boolean = false,
         val captiveFix: Boolean = false,
         val keepAlive: Boolean = true,
+        val companionRestarting: Boolean = false,
+        val companionStatus: String = "",
+        val autoHealCompanion: Boolean = true,
         val watchName: String = ""
     )
 
@@ -106,12 +109,14 @@ object TunnelState {
         val themeMode = p.getInt("theme_mode", 0)
         val captiveFix = p.getBoolean("captive_fix", false)
         val keepAlive = p.getBoolean("keep_alive", true)
+        val autoHealCompanion = p.getBoolean("auto_heal_companion", true)
         _state.flowUpdate { current ->
             current.copy(
                 serviceRunning = alive,
                 themeMode = themeMode,
                 captiveFix = captiveFix,
                 keepAlive = keepAlive,
+                autoHealCompanion = autoHealCompanion,
                 phase = if (inProcessRunning) current.phase else if (trusted) phase else Phase.IDLE,
                 detail = if (inProcessRunning && current.detail.isNotBlank()) current.detail
                 else if (trusted) p.getString("st_detail", "") ?: ""
@@ -143,5 +148,8 @@ object TunnelState {
     fun checksLoading(loading: Boolean) = update { it.copy(checksLoading = loading) }
     fun captive(on: Boolean) = update { it.copy(captiveFix = on) }
     fun keepAlive(on: Boolean) = update { it.copy(keepAlive = on) }
+    fun companionRestarting(restarting: Boolean) = update { it.copy(companionRestarting = restarting) }
+    fun companionStatus(status: String) = update { it.copy(companionStatus = status) }
+    fun autoHealCompanion(on: Boolean) = update { it.copy(autoHealCompanion = on) }
     fun watch(name: String) = update { it.copy(watchName = name) }
 }
